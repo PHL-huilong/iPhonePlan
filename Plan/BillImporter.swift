@@ -184,7 +184,11 @@ enum BillImporter {
                 let goods = cell(goodsCol)
                 let party = cell(partyCol)
                 let type = cell(typeCol)
-                var note = usable(goods) ? goods : (usable(party) ? party : (usable(type) ? type : "花销"))
+                // 微信扫码/转账的「商品」列只是「收款方备注:二维码收款」「转账备注:微信转账」这类模板话，
+                // 这时用「交易对方」（商户名 / 对方名字）当备注更清楚
+                let genericGoods = goods.hasPrefix("收款方备注") || goods.hasPrefix("转账备注") || goods.hasPrefix("对方备注")
+                let goodNote = usable(goods) && !genericGoods
+                var note = goodNote ? goods : (usable(party) ? party : (usable(type) ? type : "花销"))
                 note = note.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
                 if note.count > 60 { note = String(note.prefix(60)) }
                 let cat = ExpenseAI.inferExpenseCategory(note + " " + party + " " + type)

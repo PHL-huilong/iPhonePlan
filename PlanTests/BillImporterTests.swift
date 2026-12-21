@@ -176,4 +176,96 @@ final class BillImporterTests: XCTestCase {
         XCTAssertEqual(res.scannedRows, 0)
         XCTAssertTrue(res.drafts.isEmpty)
     }
+
+    func testExcelSerialToDateString() {
+        XCTAssertEqual(XLSXReader.excelSerialToString(46375.792905092596), "2026-12-19 19:01:47")
+        XCTAssertEqual(XLSXReader.excelSerialToString(46357.93837962963), "2026-12-01 22:31:16")
+        XCTAssertEqual(XLSXReader.excelSerialToString(0), "")
+        XCTAssertEqual(XLSXReader.excelSerialToString(-5), "")
+    }
+
+    func testDateFormatDetection() {
+        XCTAssertTrue(XLSXReader.isDateFormat(numFmtId: 14, code: nil))
+        XCTAssertTrue(XLSXReader.isDateFormat(numFmtId: 164, code: "yyyy-mm-dd hh:mm:ss"))
+        XCTAssertTrue(XLSXReader.isDateFormat(numFmtId: 165, code: "m/d/yy h:mm"))
+        XCTAssertFalse(XLSXReader.isDateFormat(numFmtId: 165, code: "¥#,##0.00"))
+        XCTAssertFalse(XLSXReader.isDateFormat(numFmtId: 0, code: nil))
+    }
+
+    func testWeChatStyleXLSXWithSerialDates() throws {
+        let b64 = """
+        UEsDBBQAAAAIALENll0Sckq7lQAAAMEAAAAPAAAAeGwvd29ya2Jvb2sueG1sNY5LDsIwDESvEnlPXVgghJJ0h8QaOEBoTFu1cao4
+        4nN7UkRXM56x9aybd5jUk5IMkQ1sqxoUcRv9wJ2B2/W0OYCS7Ni7KTIZ+JBAY/UrpvEe46jKOYuBPuf5iChtT8FJFWfi0jxiCi6X
+        MXUocyLnpSfKYcJdXe8xuIHB6l8mf1XsQsFcFr8t6EXPvnwGaDWuq7jy7RdQSwMEFAAAAAgAsQ2WXT8vUwgjAQAAjQIAAA0AAAB4
+        bC9zdHlsZXMueG1srZLRTsMgFIZfhbBbN3DZFrO0XYzJEm+8cSbesnK6NuEcGmDaPZAv4pNJ167q5oUmcsN/gP87P4Rk1aBhL+B8
+        ZSnl1xPJGVBudUW7lD9t1uMbznxQpJWxBCk/gOerLPHhYOCxBAgsAsinvAyhXgrh8xJQ+YmtgeJOYR2qEEu3E752oLRvTWjEVMqF
+        QFURzxLa4xqDZ7ndU0j5dFhi3XSvY7TFjLMOd2d1mySOMeJYa1aWS8Sl91z8aJx/N76/ja5GIzmRsj0v+uZZkoMxz8WQYhZTNMUX
+        kGwxNMjKmF5urdPg+qIpOiHO3H3+X/uZqmtzeNjjFtz6mD4yLqh/y9Qxb021IwQ6ArNEnUr26lS9gebUSDTFxR3m/3MH0b91VJ8/
+        KfsAUEsDBBQAAAAIALENll1dnrjS8wIAAPcGAAAUAAAAeGwvc2hhcmVkU3RyaW5ncy54bWyVlU1T2kAYx79KJid60OzmhQQG8NCZ
+        XttDe+p4YDRVZiRYEjvtzZeC+ILaAspYsZXxhU5VtCIIKH6Z7CY59St0A2htEjqV4QD7/+0+/+fJfyehkffxKeqdnFRjCSVMw2FA
+        U7IylhiPKRNh+tXLZ0MSTalaVBmPTiUUOUx/kFV6JBJSVY0iOxU1TE9q2nSQYdSxSTkeVYcT07JClDeJZDyqkb/JCUadTsrRcXVS
+        lrX4FMMC4Gfi0ZhCU2OJGUUL07yfpmaU2NsZ+en9AikRi4S0COqc6rd7OF/V20WzdoiyBVxcM9rpEKNFQozN/MUVL42js1/X26/x
+        5YpZLYw6MfOygY5W8Fbd2qrZGAtY/xBkhwCkAAh2v6OU0c7gk7IbYlkKwCDkgrzgOhhVr9Fiyzhvo90Vew9KVayFSs/xAPiRBVLn
+        vHGcN0/P0E3BKeJ8HaUOyFGQIBQHhgFAqQU3VSVlCcX1KcGL0q9O8OyR3trHxRxhgc0OOLAH9frw1noD8dZQtYk3m64+C2mUm/No
+        kCH2ncvW4ierXPIRa088miWRIQXQ9bqrxk0OLWWN5TqedVXqe8sW0HrDwxvONAZo+4v4ouJysfRDb60a7Zrxbc62c9xxJXJ71c5K
+        qWwdpn1oI2POH6DWlkc7dbLZbqdbJ3h/ak/wftQuj+kd/WrbytXNvVU0XzFzH1F2zydBkXfVQ42f5s0xya9TEDgIAQAs7w8AINnJ
+        hSwMsCzHS6wEAqKTt2EIRA7AOxYAXmAlyEExACHv5BnXgJYv0O2C3rlFme9kMoP8CECEf2qwnMD5ARcQuf/xI5AFyJPfUHD5954C
+        Lq3h+UPKZ6xt6s2Sa3q9Tf1HZe1vmLUmXj6w8rPeF9cV6y916/O5xyNBJ0WCe8t2Y0Cwu+s3JoGHH/hInvUOP65nSDPucXTw7g5J
+        HAnWvzTztExuz4CrmtlAy1+dGi903fiJx55LURS5bvZ44GSfv7hjoCgATiSBkKDA8eLDlDHk1RX5DVBLAwQUAAAACACxDZZd6gpi
+        pRQCAAAdCgAAGAAAAHhsL3dvcmtzaGVldHMvc2hlZXQxLnhtbI2W246bMBCGXwVxXzA+YVfAqu12t4fb9gFQQjdRA0QYZdu3r5tI
+        jj0zVL1AMvwfxsxnG5qHX+MpuwyLO85Tm1cFy7Nh2s374/TS5t+/Pb0xeebWftr3p3ka2vz34PKHrnmdl5/uMAxr5u+fXJsf1vX8
+        tizd7jCMvSvm8zD55Me8jP3qT5eX0p2Xod9fbxpPJWdMl2N/nPKuuV577Ne+a5b5NVv8OPzV3d/GuyrP1jZ3/vzSsaa8dE2584fn
+        AswDzCO4omERYBHBnIZlgGUECxpWAVYRLGlYB1hHsKLhOsB1BGsaNgE2EVzTsA2wjWBDw1VkJdZiA34N3ydhxdL0Q5pWafqYpjxN
+        P6apSNOnNJVp+pymKk0/palO089pWqfplzQ1afo1Te1Gae9z2Dczd1sBfvZoUauittwyxSxXVsNa3+h44nNUcYJBdScYVH2CQQ5u
+        jNhwQPQgoQmCUdAHwWhohWBq6IZgtib/fePwTWTIWF5xqzkWJP5DEMFYKIhgkCCCQYLEPwURPSBBBIMEYUYwKIhgKiiIeNaWoPtm
+        7ZupIFkYc7NDCJJ4GBwKIhgBBRGMhIIIRkFBMhIEi/ZM9aChIIKpoSCCMVAQwVgoCDObgu4fSN+EgmqmmZamkoZDQQo9QqIVRDBo
+        iyMYtIIwg1eQigTxQkFDuAtsiBiKgIYIRkJDBKOgIeKVoKEy+gMrw69d9wdQSwECFAAUAAAACACxDZZdEnJKu5UAAADBAAAADwAA
+        AAAAAAAAAAAAgAEAAAAAeGwvd29ya2Jvb2sueG1sUEsBAhQAFAAAAAgAsQ2WXT8vUwgjAQAAjQIAAA0AAAAAAAAAAAAAAIABwgAA
+        AHhsL3N0eWxlcy54bWxQSwECFAAUAAAACACxDZZdXZ640vMCAAD3BgAAFAAAAAAAAAAAAAAAgAEQAgAAeGwvc2hhcmVkU3RyaW5n
+        cy54bWxQSwECFAAUAAAACACxDZZd6gpipRQCAAAdCgAAGAAAAAAAAAAAAAAAgAE1BQAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1s
+        UEsFBgAAAAAEAAQAAAEAAH8HAAAAAA==
+        """
+        let data = try XCTUnwrap(Data(base64Encoded: b64, options: .ignoreUnknownCharacters))
+        let res = BillImporter.parse(data: data, today: "2026-12-22")
+        XCTAssertEqual(res.scannedRows, 4)
+        XCTAssertEqual(res.drafts.count, 3)
+        XCTAssertEqual(res.skippedRows, 1)
+
+        XCTAssertEqual(res.drafts[0].date, "2026-12-19")
+        XCTAssertEqual(res.drafts[0].amount, 14.0, accuracy: 0.001)
+        XCTAssertEqual(res.drafts[0].note, "蚌全面馆(合肥店)") // 商品是「收款方备注:…」时用交易对方
+        XCTAssertEqual(res.drafts[0].category, .food)
+        XCTAssertEqual(res.drafts[0].ref, "bill:53110002469008202612192234828097")
+
+        XCTAssertEqual(res.drafts[1].date, "2026-12-19")
+        XCTAssertEqual(res.drafts[1].amount, 14.0, accuracy: 0.001)
+        XCTAssertEqual(res.drafts[1].note, "芳心便利店")
+
+        XCTAssertEqual(res.drafts[2].date, "2026-12-18")
+        XCTAssertEqual(res.drafts[2].amount, 2.5, accuracy: 0.001)
+        XCTAssertEqual(res.drafts[2].note, "松果出行订单")
+        XCTAssertEqual(res.drafts[2].category, .transport)
+    }
+
+    func testAlipayNewFormatWithTabsAndTrailingComma() {
+        let csv = """
+        ------------------------------------------------------------------------------------
+        导出信息：
+        共5笔记录
+        ------------------------支付宝支付科技有限公司  电子客户回单------------------------
+        交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注,
+        2026-12-22 00:44:06,生活服务,U净,wux***@midea.com.cn,U净自助,支出,0.00,红包,交易成功,2026122223001445201423318129\t,90882026122200440650235\t,,
+        2026-12-21 22:16:18,教育培训,杭州深度求索,dee***@deepseek.com,DeepSeek-API服务,支出,10.00,农业银行储蓄卡(8174),交易成功,2026122123001445201424819199\t,alipaywapb37\t,,
+        2026-12-21 09:43:05,日用百货,禧德商贸,/,智能货柜消费_农夫山泉,支出,1.80,余额,交易关闭,202612211000,ab1,,
+        2026-12-20 09:43:05,日用百货,某超市,/,日用品,支出,5.00,余额,交易关闭,202612201000,ab2,,
+        2026-12-19 09:43:05,转账,张三,/,转账,收入,20.00,余额,交易成功,202612191000,ab3,,
+        """
+        let res = BillImporter.parse(text: csv, today: "2026-12-22")
+        XCTAssertEqual(res.scannedRows, 5)
+        XCTAssertEqual(res.drafts.count, 1)
+        XCTAssertEqual(res.drafts[0].date, "2026-12-21")
+        XCTAssertEqual(res.drafts[0].amount, 10.0, accuracy: 0.001)
+        XCTAssertEqual(res.drafts[0].note, "DeepSeek-API服务")
+        XCTAssertEqual(res.drafts[0].ref, "bill:2026122123001445201424819199") // 订单号后面的 \t 被去掉
+    }
 }

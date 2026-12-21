@@ -482,7 +482,7 @@ struct SettingsView: View {
             Text("关于")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Color.appText)
-            Text("手机计划 原生版 v1.9.1 · 配合 iPhone 自带「提醒事项」「日历」使用。\n电脑上的工程在 D:\\AI工作站\\项目\\06_手机计划\\native-ios，和网页版是同一个产品。")
+            Text("手机计划 原生版 v1.9.2 · 配合 iPhone 自带「提醒事项」「日历」使用。\n电脑上的工程在 D:\\AI工作站\\项目\\06_手机计划\\native-ios，和网页版是同一个产品。")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Color.appText2)
                 .lineSpacing(3)

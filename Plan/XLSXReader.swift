@@ -127,6 +127,63 @@ enum XLSXReader {
         return max(0, n - 1)
     }
 
+    // MARK: 数字格式（识别 Excel 日期序号，如微信账单里的交易时间）
+
+    private static func attr(_ name: String, in attrs: String) -> String? {
+        let pattern = "\\b" + name + "=\"([^\"]*)\""
+        return firstGroups(pattern, in: attrs, options: []).first
+    }
+
+    static func isDateFormat(numFmtId: Int, code: String?) -> Bool {
+        if (14...22).contains(numFmtId) || (27...36).contains(numFmtId) || (45...47).contains(numFmtId) || (50...58).contains(numFmtId) {
+            return true
+        }
+        guard let raw = code?.lowercased(), !raw.isEmpty else { return false }
+        var c = raw
+        if let re = try? NSRegularExpression(pattern: #"\[[^\]]*\]"#, options: []) {
+            c = re.stringByReplacingMatches(in: c, options: [], range: NSRange(location: 0, length: (c as NSString).length), withTemplate: "")
+        }
+        c = c.replacingOccurrences(of: #""[^"]*""#, with: "", options: .regularExpression)
+        c = c.replacingOccurrences(of: #"\\."#, with: "", options: .regularExpression)
+        if c.contains("yy") { return true }
+        if c.contains("d") && (c.contains("m") || c.contains("h")) { return true }
+        if c.contains("h") && c.contains(":") { return true }
+        return false
+    }
+
+    /// 读出所有「日期格式」的单元格样式下标（cellXfs 里的序号）
+    static func dateStyleIndexes(stylesXML: String?) -> Set<Int> {
+        guard let stylesXML, !stylesXML.isEmpty else { return [] }
+        var codes: [Int: String] = [:]
+        for attrs in firstGroups(#"<numFmt\b([^>]*?)(?:/>|>)"#, in: stylesXML, options: []) {
+            if let idStr = attr("numFmtId", in: attrs), let id = Int(idStr) {
+                codes[id] = attr("formatCode", in: attrs) ?? ""
+            }
+        }
+        var result = Set<Int>()
+        guard let xfs = firstGroups(#"<cellXfs\b[^>]*>(.*?)</cellXfs>"#, in: stylesXML).first else { return result }
+        let xfAttrs = firstGroups(#"<xf\b([^>]*?)(?:/>|>)"#, in: xfs, options: [])
+        for (idx, attrs) in xfAttrs.enumerated() {
+            let id = Int(attr("numFmtId", in: attrs) ?? "0") ?? 0
+            if isDateFormat(numFmtId: id, code: codes[id]) { result.insert(idx) }
+        }
+        return result
+    }
+
+    /// Excel 序列日期（1899-12-30 起的天数，小数部分是时间）→ "yyyy-MM-dd HH:mm:ss"
+    static func excelSerialToString(_ serial: Double) -> String {
+        guard serial.isFinite, serial > 0, serial < 2_958_465 else { return "" }
+        let totalSeconds = serial * 86400.0
+        let wholeDays = Int(floor(totalSeconds / 86400.0))
+        let secsInDay = Int((totalSeconds - Double(wholeDays) * 86400.0).rounded())
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        guard let base = cal.date(from: DateComponents(year: 1899, month: 12, day: 30)) else { return "" }
+        let date = base.addingTimeInterval(Double(wholeDays) * 86400.0 + Double(secsInDay))
+        let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        return "\(c.year ?? 0)-\(DateUtil.pad2(c.month ?? 1))-\(DateUtil.pad2(c.day ?? 1)) \(DateUtil.pad2(c.hour ?? 0)):\(DateUtil.pad2(c.minute ?? 0)):\(DateUtil.pad2(c.second ?? 0))"
+    }
+
     // MARK: 读表格 → 行（[[String]]）
 
     /// 读第一个工作表；不是合法 xlsx 返回 nil
@@ -145,6 +202,14 @@ enum XLSXReader {
                 let parts = firstGroups(#"<t\b[^>]*>(.*?)</t>"#, in: si)
                 shared.append(xmlUnescape(parts.joined()))
             }
+        }
+
+        // 样式表：哪些样式是日期格式
+        var dateStyles = Set<Int>()
+        if let stEntry = all.first(where: { $0.name == "xl/styles.xml" }),
+           let stData = extract(stEntry, from: bytes),
+           let stXML = String(data: stData, encoding: .utf8) {
+            dateStyles = dateStyleIndexes(stylesXML: stXML)
         }
 
         // 选第一个 worksheets/sheetN.xml
@@ -179,6 +244,15 @@ enum XLSXReader {
                         let raw = vs.first ?? ""
                         if type == "s", let idx = Int(raw.trimmingCharacters(in: .whitespacesAndNewlines)), idx >= 0, idx < shared.count {
                             value = shared[idx]
+                        } else if type.isEmpty || type == "n" {
+                            // 数字单元格：如果样式是日期格式，把 Excel 序号转成 "yyyy-MM-dd HH:mm:ss"
+                            let styleIdx = Int(firstGroups(#"\bs="([^"]*)""#, in: attrs, options: []).first ?? "") ?? -1
+                            if dateStyles.contains(styleIdx), let serial = Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                                let converted = excelSerialToString(serial)
+                                if !converted.isEmpty { value = converted } else { value = xmlUnescape(raw) }
+                            } else {
+                                value = xmlUnescape(raw)
+                            }
                         } else {
                             value = xmlUnescape(raw)
                         }
