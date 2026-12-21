@@ -1,0 +1,82 @@
+name: Plan
+options:
+  bundleIdPrefix: com.phlhuilong
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_STRICT_CONCURRENCY: minimal
+
+targets:
+  Plan:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Plan
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.phlhuilong.plan
+        PRODUCT_NAME: Plan
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Plan/Info.plist
+        ENABLE_PREVIEWS: YES
+    info:
+      path: Plan/Info.plist
+      properties:
+        CFBundleDisplayName: 计划
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIUserInterfaceStyle: Dark
+        UIApplicationSupportsIndirectInputEvents: true
+        NSRemindersFullAccessUsageDescription: 用于把你在「计划」里添加的待办写进系统「提醒事项」，并在到点时提醒你。
+        NSRemindersUsageDescription: 用于把你在「计划」里添加的待办写进系统「提醒事项」。
+        NSCalendarsFullAccessUsageDescription: 用于把你在「计划」里添加的日程写进系统「日历」。
+        NSCalendarsUsageDescription: 用于把你在「计划」里添加的日程写进系统「日历」。
+        CFBundleURLTypes:
+          - CFBundleURLName: com.phlhuilong.plan
+            CFBundleURLSchemes:
+              - plan
+
+  PlanTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: PlanTests
+    dependencies:
+      - target: Plan
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.phlhuilong.plan.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Plan:
+    build:
+      targets:
+        Plan: all
+        PlanTests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - PlanTests
+    run:
+      config: Debug
+    archive:
+      config: Release
