@@ -349,7 +349,7 @@ struct ControlView: View {
                         let prev = ExpenseStats.dayTotal(expenses, on: DateUtil.addDays(d.date, -1)).amount
                         let isToday = d.date == DateUtil.todayStr()
                         GridRow {
-                            tableCell(shortDate(d.date), .leading, weight: isToday ? .bold : .regular, color: isToday ? Color.accent : Color.appText)
+                            tableCell(shortDate(d.date), .leading, color: isToday ? Color.accent : Color.appText, weight: isToday ? .bold : .regular)
                             tableCell(DateUtil.weekendName(d.date), .leading)
                             tableCell(ExpenseStats.money(d.amount), .trailing)
                             tableCell("\(d.count)", .trailing)
