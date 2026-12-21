@@ -176,22 +176,25 @@ struct HistoryRow: View {
     }
 }
 
-/// 一整个卡片里的待办列表（自动加分隔线）
+/// 一整个卡片里的待办列表（自动加分隔线；每一行都可以往左滑删除）
 struct TodoList: View {
     let items: [PlanItem]
     let onToggle: (String) -> Void
     let onOpen: (String) -> Void
+    let onDelete: (String) -> Void
+    @State private var openID: String? = nil
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { idx, it in
-                if idx > 0 {
-                    Rectangle()
-                        .fill(Color.line)
-                        .frame(height: 1)
-                        .padding(.leading, 49)
-                }
-                TodoRow(item: it, onToggle: { onToggle(it.id) }, onTap: { onOpen(it.id) })
+                SwipeTodoRow(
+                    item: it,
+                    showTopLine: idx > 0,
+                    openID: $openID,
+                    onToggle: { onToggle(it.id) },
+                    onOpen: { onOpen(it.id) },
+                    onDelete: { onDelete(it.id) }
+                )
             }
         }
         .background(Color.card)

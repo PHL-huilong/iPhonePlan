@@ -7,6 +7,7 @@ struct TodayView: View {
 
     @State private var editorTarget: EditorTarget? = nil
     @State private var showDoneToday = false
+    @State private var doneOpenID: String? = nil
 
     var body: some View {
         let today = DateUtil.todayStr()
@@ -97,7 +98,7 @@ struct TodayView: View {
                     SectionHeader(title: "待办")
                     if !overdue.isEmpty {
                         SectionHeader(title: "已逾期", count: overdue.count, tint: Color(hex: 0xff8a82))
-                        TodoList(items: overdue, onToggle: { store.toggleDone(id: $0) }, onOpen: { editorTarget = .existing($0) })
+                        TodoList(items: overdue, onToggle: { store.toggleDone(id: $0) }, onOpen: { editorTarget = .existing($0) }, onDelete: { store.delete(id: $0) })
                     }
                     SectionHeader(title: "今日待办", count: todays.count, actionTitle: "＋ 新建待办", action: {
                         editorTarget = .new(.todo)
@@ -105,11 +106,11 @@ struct TodayView: View {
                     if todays.isEmpty {
                         EmptyLine(text: "今天没有待办")
                     } else {
-                        TodoList(items: todays, onToggle: { store.toggleDone(id: $0) }, onOpen: { editorTarget = .existing($0) })
+                        TodoList(items: todays, onToggle: { store.toggleDone(id: $0) }, onOpen: { editorTarget = .existing($0) }, onDelete: { store.delete(id: $0) })
                     }
                     if !anytime.isEmpty {
                         SectionHeader(title: "随时", count: anytime.count)
-                        TodoList(items: anytime, onToggle: { store.toggleDone(id: $0) }, onOpen: { editorTarget = .existing($0) })
+                        TodoList(items: anytime, onToggle: { store.toggleDone(id: $0) }, onOpen: { editorTarget = .existing($0) }, onDelete: { store.delete(id: $0) })
                     }
                     if !doneToday.isEmpty || !histToday.isEmpty {
                         doneTodaySection(doneToday: doneToday, histToday: histToday)
@@ -188,11 +189,20 @@ struct TodayView: View {
 
             if showDoneToday {
                 VStack(spacing: 0) {
-                    ForEach(doneToday) { it in
-                        TodoRow(item: it, onToggle: { store.toggleDone(id: it.id) }, onTap: { editorTarget = .existing(it.id) })
-                        Rectangle().fill(Color.line).frame(height: 1).padding(.leading, 49)
+                    ForEach(Array(doneToday.enumerated()), id: \.element.id) { idx, it in
+                        SwipeTodoRow(
+                            item: it,
+                            showTopLine: idx > 0,
+                            openID: $doneOpenID,
+                            onToggle: { store.toggleDone(id: it.id) },
+                            onOpen: { editorTarget = .existing(it.id) },
+                            onDelete: { store.delete(id: it.id) }
+                        )
                     }
-                    ForEach(histToday) { h in
+                    ForEach(Array(histToday.enumerated()), id: \.element.id) { idx, h in
+                        if !doneToday.isEmpty || idx > 0 {
+                            Rectangle().fill(Color.line).frame(height: 1).padding(.leading, 49)
+                        }
                         HistoryRow(entry: h)
                     }
                 }

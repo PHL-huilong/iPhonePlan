@@ -8,6 +8,7 @@ struct AIChatView: View {
     @State private var input: String = ""
     @State private var sending = false
     @State private var pickedItem: PhotosPickerItem? = nil
+    @State private var showPhotoPicker = false
     @State private var cameraImage: UIImage? = nil
     @State private var showCamera = false
     @FocusState private var inputFocused: Bool
@@ -103,6 +104,9 @@ struct AIChatView: View {
             CameraPicker(image: $cameraImage)
                 .ignoresSafeArea()
         }
+        // 系统相册选择器挂在页面外层、用 isPresented 弹出：
+        // 之前把 PhotosPicker 直接放进 Menu 里，点菜单项时菜单收起会把选择器吞掉，点不进去
+        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedItem, matching: .images)
     }
 
     // MARK: 顶部
@@ -152,7 +156,9 @@ struct AIChatView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             // 发截图/照片给 AI：别人发消息让你做事 → 截图发过来 → 自动读内容、建任务、给建议
-            PhotosPicker(selection: $pickedItem, matching: .images, photoLibrary: .shared()) {
+            Button {
+                openPhotoPicker()
+            } label: {
                 HStack(spacing: 10) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 11).fill(Color.accent.opacity(0.22)).frame(width: 38, height: 38)
@@ -168,6 +174,7 @@ struct AIChatView: View {
                 .padding(11)
                 .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.accent.opacity(0.12)))
                 .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Color.accent.opacity(0.32), lineWidth: 1))
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!store.aiConfigured || sending)
@@ -264,7 +271,13 @@ struct AIChatView: View {
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
             Menu {
-                PhotosPicker(selection: $pickedItem, matching: .images, photoLibrary: .shared()) {
+                Button {
+                    // 等菜单收起后再弹系统相册选择器，否则会被菜单的收起动画吞掉
+                    inputFocused = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        openPhotoPicker()
+                    }
+                } label: {
                     Label("从相册选截图 / 图片", systemImage: "photo.on.rectangle")
                 }
                 Button {
@@ -313,7 +326,9 @@ struct AIChatView: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
-        .padding(.bottom, 78)
+        // 键盘收起时给底部标签栏让位；键盘弹出时标签栏已收起，输入栏直接贴着键盘
+        .padding(.bottom, inputFocused ? 8 : 78)
+        .animation(.easeOut(duration: 0.2), value: inputFocused)
         .background(
             Rectangle()
                 .fill(.ultraThinMaterial)
@@ -324,6 +339,19 @@ struct AIChatView: View {
 
     private var canSend: Bool {
         !sending && !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func openPhotoPicker() {
+        pickedItem = nil
+        if inputFocused {
+            // 先把键盘收起来再弹相册，避免两个弹出动画打架
+            inputFocused = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                showPhotoPicker = true
+            }
+        } else {
+            showPhotoPicker = true
+        }
     }
 
     // MARK: 逻辑

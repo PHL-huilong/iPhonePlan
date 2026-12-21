@@ -6,6 +6,7 @@ struct TodosView: View {
     @State private var catFilter: PlanCategory? = nil
     @State private var editorTarget: EditorTarget? = nil
     @State private var confirmClear = false
+    @State private var doneOpenID: String? = nil
 
     var body: some View {
         let today = DateUtil.todayStr()
@@ -66,13 +67,17 @@ struct TodosView: View {
                         SectionHeader(title: "已完成", count: total, actionTitle: "清空已完成", action: { confirmClear = true })
                         VStack(spacing: 0) {
                             ForEach(Array(done.enumerated()), id: \.element.id) { idx, it in
-                                if idx > 0 {
-                                    Rectangle().fill(Color.line).frame(height: 1).padding(.leading, 49)
-                                }
-                                TodoRow(item: it, onToggle: { store.toggleDone(id: it.id) }, onTap: { editorTarget = .existing(it.id) })
+                                SwipeTodoRow(
+                                    item: it,
+                                    showTopLine: idx > 0,
+                                    openID: $doneOpenID,
+                                    onToggle: { store.toggleDone(id: it.id) },
+                                    onOpen: { editorTarget = .existing(it.id) },
+                                    onDelete: { store.delete(id: it.id) }
+                                )
                             }
-                            ForEach(hist) { h in
-                                if !done.isEmpty {
+                            ForEach(Array(hist.enumerated()), id: \.element.id) { idx, h in
+                                if !done.isEmpty || idx > 0 {
                                     Rectangle().fill(Color.line).frame(height: 1).padding(.leading, 49)
                                 }
                                 HistoryRow(entry: h)
@@ -103,7 +108,7 @@ struct TodosView: View {
     private func group(_ title: String, _ items: [PlanItem], tint: Color = .appText2) -> some View {
         if !items.isEmpty {
             SectionHeader(title: title, count: items.count, tint: tint)
-            TodoList(items: items, onToggle: { store.toggleDone(id: $0) }, onOpen: { editorTarget = .existing($0) })
+            TodoList(items: items, onToggle: { store.toggleDone(id: $0) }, onOpen: { editorTarget = .existing($0) }, onDelete: { store.delete(id: $0) })
         }
     }
 
