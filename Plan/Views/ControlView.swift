@@ -22,6 +22,7 @@ struct ControlView: View {
     @State private var openRecordID: String? = nil
     @State private var showAIChat = false
     @State private var categoryDetail: CategoryDetailTarget? = nil
+    @State private var confirmClearExpenses = false
 
     enum TrendPeriod: String, CaseIterable, Identifiable {
         case week = "本周"
@@ -178,6 +179,12 @@ struct ControlView: View {
         }
         .sheet(item: $categoryDetail) { target in
             CategoryDetailSheet(target: target).environmentObject(store)
+        }
+        .alert("清空全部花销记录？", isPresented: $confirmClearExpenses) {
+            Button("取消", role: .cancel) {}
+            Button("清空", role: .destructive) { store.clearAllExpenses() }
+        } message: {
+            Text("会删掉全部花销记录和 AI 分析结果（待办、日程不受影响）。清空后可以重新导入微信 / 支付宝账单，数字最准。")
         }
 
         // 「问 AI」弹出的图层：从页面上方滑下来，专门放 AI 管家的问答
@@ -636,6 +643,17 @@ struct ControlView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(Color.appText3)
                 }
+                Button {
+                    confirmClearExpenses = true
+                } label: {
+                    Text("清空全部")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(hex: 0xff8a82))
+                        .padding(.horizontal, 8)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0xff453a).opacity(0.12)))
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 4)
 

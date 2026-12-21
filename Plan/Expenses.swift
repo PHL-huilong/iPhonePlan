@@ -726,6 +726,7 @@ extension PlanStore {
         let total = added.reduce(0) { $0 + $1.amount }
         var msg = "已从账单导入 \(added.count) 笔支出，共 \(ExpenseStats.money(total))"
         if dup > 0 { msg += "（跳过 \(dup) 笔之前已导入过的）" }
+        if res.skippedRows > 0 { msg += "；已跳过 \(res.skippedRows) 笔收入 / 中性交易 / 关闭等" }
         if added.isEmpty && dup > 0 { return "这份账单里的支出之前都导入过了（跳过 \(dup) 笔重复的）" }
         return msg
     }
