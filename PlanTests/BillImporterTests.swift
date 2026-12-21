@@ -118,4 +118,62 @@ final class BillImporterTests: XCTestCase {
         XCTAssertEqual(back[0].ref, "bill:123456")
         XCTAssertEqual(back[0], r)
     }
+
+    func testXLSXBillImport() throws {
+        let b64 = """
+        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
+        """
+        let data = try XCTUnwrap(Data(base64Encoded: b64, options: .ignoreUnknownCharacters))
+        XCTAssertTrue(XLSXReader.isZip(data))
+        let res = BillImporter.parse(data: data, today: "2026-12-22")
+        XCTAssertEqual(res.scannedRows, 4)
+        XCTAssertEqual(res.drafts.count, 2)
+        XCTAssertEqual(res.drafts[0].date, "2026-12-21")
+        XCTAssertEqual(res.drafts[0].amount, 15.5, accuracy: 0.001)
+        XCTAssertEqual(res.drafts[0].note, "午饭")
+        XCTAssertEqual(res.drafts[0].category, .food)
+        XCTAssertEqual(res.drafts[0].ref, "bill:4200001234567890")
+        XCTAssertEqual(res.drafts[1].amount, 23.5, accuracy: 0.001)
+        XCTAssertEqual(res.drafts[1].category, .transport)
+    }
+
+    func testZipThatIsNotXLSXReturnsNothing() {
+        // 随便一个非 xlsx 的 PK 开头数据不应崩溃
+        let bogus = Data([0x50, 0x4B, 0x03, 0x04, 0x00, 0x01, 0x02])
+        let res = BillImporter.parse(data: bogus, today: "2026-12-22")
+        XCTAssertEqual(res.scannedRows, 0)
+        XCTAssertTrue(res.drafts.isEmpty)
+    }
 }

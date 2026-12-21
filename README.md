@@ -135,3 +135,10 @@
   - 自动按商户/商品关键词分类，提示导入了几笔、共多少钱、跳过多少重复。
 - 控制页相册截图上限 3 → **9 张**，一次选一段聊天/账单的多张截图；新手引导里写了微信/支付宝账单的导出步骤。
 - 新增 `PlanTests/BillImporterTests.swift`（CSV 行解析、微信账单、支付宝账单、部分退款、GB18030 解码、旧数据兼容与 ref 往返等 7 个测试）。
+
+## v1.9.1：修复导入账单时文件被灰掉选不了 + 支持微信账单 XLSX
+
+- 「导入账单」的文件选择器改为允许所有文件（`allowedContentTypes: [.item]`），不再因为微信解压出来的文件类型识别不出来而被灰掉选不了。
+- 新增 `Plan/XLSXReader.swift`（纯系统框架：自己解析 ZIP 中央目录 + `Compression` 解压 + 读取 `sharedStrings.xml` / `sheet1.xml`），`BillImporter.parse(data:)` 自动识别 `.xlsx` 和 `.csv`/`.txt`，两种格式都能导入；选了没解压的 `.zip` 或读不了的表格会提示先解压出里面文件。
+- 新手引导补充：微信/支付宝导出的文件 CSV 和 Excel（.xlsx）都支持。
+- `BillImporterTests` 新增 XLSX 账单解析、非 xlsx 的 zip 数据不崩溃等测试。

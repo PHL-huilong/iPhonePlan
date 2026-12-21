@@ -80,18 +80,36 @@ enum BillImporter {
         return !t.isEmpty && t != "/" && t != "-" && t != "—" && t != "无"
     }
 
+    static func parse(data: Data, today: String = DateUtil.todayStr()) -> Result {
+        // .xlsx（本质是 zip）：直接读表格
+        if XLSXReader.isZip(data) {
+            if let rows = XLSXReader.readRows(from: data) {
+                return parse(rows: rows, today: today)
+            }
+            return Result(drafts: [], scannedRows: 0, skippedRows: 0)
+        }
+        guard let text = decode(data) else {
+            return Result(drafts: [], scannedRows: 0, skippedRows: 0)
+        }
+        return parse(text: text, today: today)
+    }
+
     static func parse(text: String, today: String = DateUtil.todayStr()) -> Result {
         let lines = text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .components(separatedBy: "\n")
+        let rows = lines.map { parseCSVLine($0) }
+        return parse(rows: rows, today: today)
+    }
 
+    /// 表格行（CSV 切好的行 或 XLSX 读出来的行）→ 支出草稿
+    static func parse(rows: [[String]], today: String = DateUtil.todayStr()) -> Result {
         // 1) 找表头行：同时有 交易时间/付款时间、金额、收/支 三列
         var headerIndex: Int? = nil
         var header: [String] = []
-        for (idx, line) in lines.enumerated() {
-            if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
-            let cells = parseCSVLine(line)
+        for (idx, cells) in rows.enumerated() {
+            if cells.allSatisfy({ $0.trimmingCharacters(in: .whitespaces).isEmpty }) { continue }
             let hasTime = cells.contains { $0.contains("交易时间") || $0.contains("付款时间") || $0.contains("交易创建时间") }
             let hasAmount = cells.contains { $0.contains("金额") && !$0.contains("退款") }
             let hasDir = cells.contains { $0.contains("收/支") || $0 == "收支" }
@@ -128,11 +146,10 @@ enum BillImporter {
         var scanned = 0
         var skipped = 0
 
-        if hIdx + 1 < lines.count {
-            for line in lines[(hIdx + 1)...] {
-                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.isEmpty { continue }
-                let cells = parseCSVLine(line)
+        if hIdx + 1 < rows.count {
+            for row in rows[(hIdx + 1)...] {
+                if row.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { continue }
+                let cells = row
                 guard let ti = timeCol, ti < cells.count else { continue }
                 let timeStr = cells[ti]
                 guard timeStr.count >= 10 else { continue }

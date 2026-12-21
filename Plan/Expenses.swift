@@ -701,10 +701,12 @@ extension PlanStore {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { return "⚠️ 读不了这个文件，换一个试试" }
-        guard let text = BillImporter.decode(data) else { return "⚠️ 文件编码认不出来（支持微信 / 支付宝导出的 CSV 账单）" }
-        let res = BillImporter.parse(text: text, today: DateUtil.todayStr())
+        let res = BillImporter.parse(data: data, today: DateUtil.todayStr())
         if res.drafts.isEmpty {
-            if res.scannedRows == 0 { return "没在文件里找到账单表格（支持微信 / 支付宝导出的 CSV 账单）" }
+            if XLSXReader.isZip(data) && XLSXReader.readRows(from: data) == nil {
+                return "这像是压缩包（.zip）或读不了的表格：请先解压出里面的账单文件（.csv 或 .xlsx）再导入"
+            }
+            if res.scannedRows == 0 { return "没在文件里找到账单表格（支持微信 / 支付宝导出的 CSV / XLSX 账单）" }
             return "文件里有 \(res.scannedRows) 条记录，但没有可导入的支出"
         }
         var seen = Set(expenses.map { $0.ref }.filter { !$0.isEmpty })
