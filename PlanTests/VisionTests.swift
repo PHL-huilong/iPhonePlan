@@ -58,4 +58,31 @@ final class VisionTests: XCTestCase {
     func testCompressInvalidImage() {
         XCTAssertNil(AIService.compressImageForAI(UIImage()))
     }
+
+    func testVisionContentPartsSingleImage() {
+        let parts = AIService.visionContentParts(images: [Data([0xFF, 0xD8, 0x01])], text: "看看这张")
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertEqual(parts[0]["type"] as? String, "text")
+        XCTAssertEqual(parts[0]["text"] as? String, "看看这张")
+        XCTAssertEqual(parts[1]["type"] as? String, "image_url")
+        let url = (parts[1]["image_url"] as? [String: Any])?["url"] as? String ?? ""
+        XCTAssertTrue(url.hasPrefix("data:image/jpeg;base64,"))
+        XCTAssertTrue(url.hasSuffix(Data([0xFF, 0xD8, 0x01]).base64EncodedString()))
+    }
+
+    func testVisionContentPartsMultipleImagesKeepOrder() {
+        let a = Data([0x01, 0x02])
+        let b = Data([0x03, 0x04, 0x05])
+        let c = Data([0x06])
+        let parts = AIService.visionContentParts(images: [a, b, c], text: "三张一起看")
+        // 1 段文字 + 3 张图
+        XCTAssertEqual(parts.count, 4)
+        XCTAssertEqual(parts[0]["type"] as? String, "text")
+        let expected = [a, b, c].map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
+        for i in 0..<3 {
+            XCTAssertEqual(parts[i + 1]["type"] as? String, "image_url")
+            let url = (parts[i + 1]["image_url"] as? [String: Any])?["url"] as? String ?? ""
+            XCTAssertEqual(url, expected[i])
+        }
+    }
 }

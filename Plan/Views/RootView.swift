@@ -85,6 +85,7 @@ struct RootView: View {
 
 struct TabBar: View {
     @Binding var selection: AppTab
+    @State private var barWidth: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 0) {
@@ -109,6 +110,13 @@ struct TabBar: View {
             }
         }
         .background(
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { barWidth = g.size.width }
+                    .onChange(of: g.size.width) { _, w in barWidth = w }
+            }
+        )
+        .background(
             Rectangle()
                 .fill(.ultraThinMaterial)
                 .ignoresSafeArea(edges: .bottom)
@@ -117,22 +125,20 @@ struct TabBar: View {
             Rectangle().fill(Color.line).frame(height: 1),
             alignment: .top
         )
-        // 按住底部标签栏往左/往右滑：切到下一个/上一个页面
+        // 像网页版右侧分类栏一样「 scrub 」：按住底部标签栏后左右滑，
+        // 滑到哪个标签就立刻切到哪一页（不用等松手），滑过中间标签也会经过它。
         .simultaneousGesture(
-            DragGesture(minimumDistance: 18, coordinateSpace: .local)
-                .onEnded { value in
-                    let dx = value.translation.width
-                    let predicted = value.predictedEndTranslation.width
-                    // 快速轻扫时以预测位移为准，慢慢拖以实际位移为准
-                    let delta = abs(predicted) > abs(dx) ? predicted : dx
-                    guard abs(delta) > 40 else { return }
+            DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                .onChanged { value in
                     let all = AppTab.allCases
-                    guard let idx = all.firstIndex(of: selection) else { return }
-                    let next = delta < 0 ? idx + 1 : idx - 1
-                    guard all.indices.contains(next) else { return }
-                    withAnimation(.easeInOut(duration: 0.22)) { selection = all[next] }
+                    guard barWidth > 0, !all.isEmpty else { return }
+                    let x = min(max(0, value.location.x), barWidth - 0.5)
+                    let idx = min(all.count - 1, max(0, Int(x / (barWidth / CGFloat(all.count)))))
+                    let t = all[idx]
+                    if t != selection { selection = t }
                 }
         )
+        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 

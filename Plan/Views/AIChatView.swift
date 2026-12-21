@@ -7,18 +7,21 @@ struct AIChatView: View {
     @State private var messages: [ChatMessage] = []
     @State private var input: String = ""
     @State private var sending = false
-    @State private var pickedItem: PhotosPickerItem? = nil
+    @State private var pickedItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
     @State private var cameraImage: UIImage? = nil
     @State private var showCamera = false
     @FocusState private var inputFocused: Bool
+
+    /// 一次最多发给 AI 的图片张数
+    private let maxImagesPerSend = 9
 
     struct ChatMessage: Identifiable {
         let id = UUID()
         let role: String   // "user" / "assistant"
         let text: String
         var isError = false
-        var image: UIImage? = nil
+        var images: [UIImage] = []
     }
 
     private let chips: [String] = [
@@ -80,25 +83,32 @@ struct AIChatView: View {
         }
         .onAppear { consumePendingPrompt() }
         .onChange(of: store.pendingAIPrompt) { _, _ in consumePendingPrompt() }
-        .onChange(of: pickedItem) { _, item in
-            guard let item else { return }
+        .onChange(of: pickedItems) { _, items in
+            guard !items.isEmpty else { return }
+            let queue = Array(items.prefix(maxImagesPerSend))
+            if items.count > maxImagesPerSend {
+                store.showToast("一次最多发 \(maxImagesPerSend) 张图，先发前 \(maxImagesPerSend) 张")
+            }
             Task {
-                defer { pickedItem = nil }
-                do {
-                    if let data = try await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
-                        await sendImage(img, note: "")
-                    } else {
-                        store.showToast("这张图片读取失败，换一张试试")
+                defer { pickedItems = [] }
+                var imgs: [UIImage] = []
+                for item in queue {
+                    if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
+                        imgs.append(img)
                     }
-                } catch {
-                    store.showToast("这张图片读取失败：\(error.localizedDescription)")
+                }
+                if imgs.isEmpty {
+                    store.showToast("图片读取失败，换几张试试")
+                } else {
+                    if imgs.count < queue.count { store.showToast("有 \(queue.count - imgs.count) 张图片没读出来，已跳过") }
+                    await sendImages(imgs, note: "")
                 }
             }
         }
         .onChange(of: cameraImage) { _, img in
             guard let img else { return }
             cameraImage = nil
-            Task { await sendImage(img, note: "") }
+            Task { await sendImages([img], note: "") }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker(image: $cameraImage)
@@ -106,7 +116,8 @@ struct AIChatView: View {
         }
         // 系统相册选择器挂在页面外层、用 isPresented 弹出：
         // 之前把 PhotosPicker 直接放进 Menu 里，点菜单项时菜单收起会把选择器吞掉，点不进去
-        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedItem, matching: .images)
+        // 用数组绑定 = 可以一次选多张截图/照片一起发给 AI
+        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedItems, matching: .images)
     }
 
     // MARK: 顶部
@@ -166,7 +177,7 @@ struct AIChatView: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("发截图 / 图片给 AI").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.appText)
-                        Text("别人发消息让你做事？截图发来，AI 自动读内容、记任务、给建议").font(.system(size: 11.5)).foregroundStyle(Color.appText2)
+                        Text("别人发消息让你做事？截图发来（可一次选多张），AI 自动读内容、记任务、给建议").font(.system(size: 11.5)).foregroundStyle(Color.appText2)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.appText3)
@@ -213,13 +224,27 @@ struct AIChatView: View {
             HStack(alignment: .bottom) {
                 Spacer(minLength: 44)
                 VStack(alignment: .trailing, spacing: 6) {
-                    if let img = m.image {
+                    if m.images.count == 1, let img = m.images.first {
                         Image(uiImage: img)
                             .resizable()
                             .scaledToFit()
                             .frame(maxWidth: 190, maxHeight: 260)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.line2, lineWidth: 1))
+                    } else if m.images.count > 1 {
+                        let cols = m.images.count <= 4 ? 2 : 3
+                        let side: CGFloat = cols == 2 ? 108 : 72
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 4), count: cols), spacing: 4) {
+                            ForEach(Array(m.images.enumerated()), id: \.offset) { _, img in
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: side, height: side)
+                                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.line2, lineWidth: 1))
+                            }
+                        }
+                        .frame(width: CGFloat(cols) * side + CGFloat(cols - 1) * 4)
                     }
                     if !m.text.isEmpty {
                         Text(m.text)
@@ -342,7 +367,7 @@ struct AIChatView: View {
     }
 
     private func openPhotoPicker() {
-        pickedItem = nil
+        pickedItems = []
         if inputFocused {
             // 先把键盘收起来再弹相册，避免两个弹出动画打架
             inputFocused = false
@@ -382,13 +407,14 @@ struct AIChatView: View {
         }
     }
 
-    /// 发一张截图/照片给 AI：读图 → 建任务 → 建议
-    private func sendImage(_ image: UIImage, note: String) async {
-        guard !sending else { return }
+    /// 发一张或多张截图/照片给 AI：读图 → 建任务 → 建议
+    private func sendImages(_ images: [UIImage], note: String) async {
+        guard !sending, !images.isEmpty else { return }
+        let imgs = Array(images.prefix(maxImagesPerSend))
         inputFocused = false
-        messages.append(ChatMessage(role: "user", text: note, image: image))
+        messages.append(ChatMessage(role: "user", text: note, images: imgs))
         sending = true
-        let reply = await store.runAIChatWithImage(image, note: note)
+        let reply = await store.runAIChatWithImages(imgs, note: note)
         sending = false
         if !reply.isEmpty {
             messages.append(ChatMessage(role: "assistant", text: reply, isError: reply.hasPrefix("⚠️")))
