@@ -3,12 +3,14 @@ import SwiftUI
 struct TodayView: View {
     @EnvironmentObject var store: PlanStore
     let onOpenSettings: () -> Void
+    let onOpenAI: (String) -> Void
 
     @State private var input: String = ""
     @State private var mode: ParseMode = .auto
     @State private var catOverride: PlanCategory? = nil
     @State private var editorTarget: EditorTarget? = nil
     @State private var showDoneToday = false
+    @State private var aiParsing = false
     @FocusState private var inputFocused: Bool
 
     private var draft: ParsedDraft {
@@ -40,10 +42,35 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 14) {
                 ScreenHeader(
                     title: "今天",
-                    subtitle: "今天 \(evs.count) 项日程 · \(overdue.count + todays.count + anytime.count) 件待办"
+                    subtitle: "今天 \(evs.count) 项日程 · \(overdue.count + todays.count + anytime.count) 件待办",
+                    trailing: AnyView(
+                        Button {
+                            onOpenAI("给我今天的简报：今天要做什么、哪些已逾期、各要注意什么，简短一点。")
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(Color(hex: 0x9db8ff))
+                                .frame(width: 38, height: 38)
+                                .background(Circle().fill(Color.card))
+                                .overlay(Circle().strokeBorder(Color.line, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    )
                 )
 
                 quickAddCard
+
+                if store.aiConfigured {
+                    HStack(spacing: 8) {
+                        aiShortcut("✨ 今日简报") {
+                            onOpenAI("给我今天的简报：今天要做什么、哪些已逾期、各要注意什么，简短一点。")
+                        }
+                        aiShortcut("📝 今日复盘") {
+                            onOpenAI("帮我复盘今天：完成了什么、没完成什么，给点鼓励和建议，简短一点。")
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
 
                 if pending > 0 {
                     syncBanner(count: pending)
@@ -107,7 +134,7 @@ struct TodayView: View {
                 TextField("说一句：明天 8:00 高数课", text: $input)
                     .focused($inputFocused)
                     .submitLabel(.done)
-                    .onSubmit { addFromInput() }
+                    .onSubmit { Task { await addFromInput() } }
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .font(.system(size: 16))
@@ -117,21 +144,36 @@ struct TodayView: View {
                     .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color(hex: 0x090a12).opacity(0.72)))
                     .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.line2, lineWidth: 1))
 
-                Button(action: addFromInput) {
-                    Text("添加")
-                        .font(.system(size: 15.5, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .frame(height: 44)
-                        .background(
-                            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                .fill(LinearGradient(colors: [.accent, .accent2], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        )
+                Button {
+                    Task { await addFromInput() }
+                } label: {
+                    Group {
+                        if aiParsing {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("添加")
+                                .font(.system(size: 15.5, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .frame(width: 70, height: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(LinearGradient(colors: [.accent, .accent2], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    )
                 }
                 .buttonStyle(.plain)
+                .disabled(aiParsing)
             }
 
             DraftPreview(draft: draft)
+
+            if store.aiConfigured && store.settings.aiParseQuickAdd {
+                Text(aiParsing ? "✨ AI 正在理解这句话…" : "✨ AI 已开启：回车后由 AI 再智能识别一次（失败会自动用本地规则）")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color(hex: 0x9db8ff))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             HStack(spacing: 8) {
                 Picker("类型", selection: $mode) {
@@ -195,13 +237,48 @@ struct TodayView: View {
         }
     }
 
-    private func addFromInput() {
+    private func addFromInput() async {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             inputFocused = true
             return
         }
-        let d = QuickAddParser.parse(input, mode: mode, catOverride: catOverride)
+        let raw = input
+
+        // 1) 开了 AI：先让模型理解（乱序长句、拆句都能处理）
+        if store.aiConfigured && store.settings.aiParseQuickAdd && !aiParsing {
+            aiParsing = true
+            do {
+                var d = try await AIService.parseQuickAdd(raw, settings: store.settings, key: store.aiKey)
+                if mode == .todo {
+                    d.type = .todo
+                    d.end = ""
+                    d.allDay = d.start.isEmpty
+                } else if mode == .event {
+                    d.type = .event
+                    if d.date.isEmpty { d.date = DateUtil.todayStr() }
+                    if !d.start.isEmpty && d.end.isEmpty { d.end = DateUtil.addMinutes(d.start, 60) }
+                    d.allDay = d.start.isEmpty
+                }
+                if let c = catOverride { d.category = c }
+                aiParsing = false
+                if !d.title.isEmpty {
+                    store.add(draft: d)
+                    input = ""
+                    catOverride = nil
+                    inputFocused = true
+                    return
+                }
+            } catch {
+                aiParsing = false
+                store.showToast("AI 识别失败，已用本地规则：\(error.localizedDescription)", 3000)
+            }
+        } else if aiParsing {
+            return
+        }
+
+        // 2) 本地规则（没开 AI / AI 失败时的兜底）
+        let d = QuickAddParser.parse(raw, mode: mode, catOverride: catOverride)
         guard !d.title.isEmpty else {
             store.showToast("加上要做什么，例如：明天 8:00 高数课")
             inputFocused = true
@@ -211,6 +288,19 @@ struct TodayView: View {
         input = ""
         catOverride = nil
         inputFocused = true
+    }
+
+    private func aiShortcut(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Color(hex: 0xc5d6ff))
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+                .background(Capsule().fill(Color.accent.opacity(0.16)))
+                .overlay(Capsule().strokeBorder(Color.accent.opacity(0.32), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     private func openMore() {

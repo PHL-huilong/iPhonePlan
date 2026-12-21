@@ -9,6 +9,8 @@ final class PlanStore: ObservableObject {
     @Published var history: [HistoryEntry] = []
     @Published var settings: Settings = Settings()
     @Published var toastMessage: String? = nil
+    /// 从「今天」页点 AI 按钮时带过去、让 AI 页自动发送的提示词
+    @Published var pendingAIPrompt: String? = nil
 
     private var toastTask: Task<Void, Never>? = nil
 

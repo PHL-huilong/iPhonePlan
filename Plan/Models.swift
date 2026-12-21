@@ -111,6 +111,34 @@ struct Settings: Codable, Equatable {
     var defaultListName: String = ""
     var defaultCalendarName: String = ""
     var tourDone: Bool = false
+
+    // AI 智能助手（DeepSeek / OpenAI 兼容接口；API Key 存在本机钥匙串，不写进这里）
+    var aiEnabled: Bool = false
+    var aiBaseURL: String = "https://api.deepseek.com"
+    var aiModel: String = "deepseek-chat"
+    var aiParseQuickAdd: Bool = true
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case autoWriteNative, defaultDuration, defaultReminderTime, defaultListName, defaultCalendarName, tourDone
+        case aiEnabled, aiBaseURL, aiModel, aiParseQuickAdd
+    }
+
+    // 旧版本存档里没有 AI 字段，缺失时用默认值，避免升级后读不出老数据
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        autoWriteNative = (try? c.decodeIfPresent(Bool.self, forKey: .autoWriteNative)) ?? true
+        defaultDuration = (try? c.decodeIfPresent(Int.self, forKey: .defaultDuration)) ?? 60
+        defaultReminderTime = (try? c.decodeIfPresent(String.self, forKey: .defaultReminderTime)) ?? "09:00"
+        defaultListName = (try? c.decodeIfPresent(String.self, forKey: .defaultListName)) ?? ""
+        defaultCalendarName = (try? c.decodeIfPresent(String.self, forKey: .defaultCalendarName)) ?? ""
+        tourDone = (try? c.decodeIfPresent(Bool.self, forKey: .tourDone)) ?? false
+        aiEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .aiEnabled)) ?? false
+        aiBaseURL = (try? c.decodeIfPresent(String.self, forKey: .aiBaseURL)) ?? "https://api.deepseek.com"
+        aiModel = (try? c.decodeIfPresent(String.self, forKey: .aiModel)) ?? "deepseek-chat"
+        aiParseQuickAdd = (try? c.decodeIfPresent(Bool.self, forKey: .aiParseQuickAdd)) ?? true
+    }
 }
 
 /// 自然语言解析结果（也用于「更多…」打开编辑框时预填）

@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum AppTab: String, CaseIterable {
-    case today, todos, schedule, settings
+    case today, todos, schedule, ai, settings
 
     var title: String {
         switch self {
         case .today: return "今天"
         case .todos: return "待办"
         case .schedule: return "日程"
+        case .ai: return "AI"
         case .settings: return "设置"
         }
     }
@@ -17,6 +18,7 @@ enum AppTab: String, CaseIterable {
         case .today: return "calendar.badge.checkmark"
         case .todos: return "checkmark.circle"
         case .schedule: return "calendar"
+        case .ai: return "sparkles"
         case .settings: return "gearshape"
         }
     }
@@ -33,11 +35,16 @@ struct RootView: View {
             Group {
                 switch tab {
                 case .today:
-                    TodayView(onOpenSettings: { tab = .settings })
+                    TodayView(onOpenSettings: { tab = .settings }, onOpenAI: { prompt in
+                        store.pendingAIPrompt = prompt
+                        tab = .ai
+                    })
                 case .todos:
                     TodosView()
                 case .schedule:
                     ScheduleView()
+                case .ai:
+                    AIChatView()
                 case .settings:
                     SettingsView()
                 }
