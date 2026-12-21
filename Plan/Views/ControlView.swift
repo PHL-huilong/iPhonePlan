@@ -42,12 +42,10 @@ struct ControlView: View {
         let pmStart = ExpenseStats.prevMonthStart(today)
         let pmEnd = ExpenseStats.monthEnd(pmStart)
         let lastMonthDays = max(1, DateUtil.diffDays(pmEnd, pmStart) + 1)
-        var pmSameEnd = DateUtil.addDays(pmStart, elapsedMonth - 1)
-        if pmSameEnd > pmEnd { pmSameEnd = pmEnd }
+        let pmSameEnd = min(DateUtil.addDays(pmStart, elapsedMonth - 1), pmEnd)
         let ppStart = ExpenseStats.prevMonthStart(pmStart)
         let ppEnd = ExpenseStats.monthEnd(ppStart)
-        var ppSameEnd = DateUtil.addDays(ppStart, lastMonthDays - 1)
-        if ppSameEnd > ppEnd { ppSameEnd = ppEnd }
+        let ppSameEnd = min(DateUtil.addDays(ppStart, lastMonthDays - 1), ppEnd)
 
         let td = ExpenseStats.dayTotal(expenses, on: today)
         let weekAmount = ExpenseStats.total(expenses, from: wStart, to: today)
