@@ -15,6 +15,7 @@ struct AIChatView: View {
     }
 
     private let chips: [String] = [
+        "记一下：明天 8:00 高数课",
         "今天有什么？",
         "这周还有哪些没做完？",
         "给我今天的简报",
@@ -105,7 +106,7 @@ struct AIChatView: View {
                     .foregroundStyle(Color.appText)
             }
             Text(store.aiConfigured
-                 ? "可以直接问计划，也可以让我帮你加、改、完成、删条目，或者拆解任务、做每日简报和复盘。"
+                 ? "直接说一句话就能记（比如「明天 8:00 高数课」「周三下午开会要带电脑」）；也可以问计划、让我改/完成/删条目、拆解任务、做每日简报和复盘。"
                  : "先用数据线把新版装好，然后到「设置 → AI 智能助手」填一个 DeepSeek API Key（platform.deepseek.com 申请）。")
                 .font(.system(size: 13))
                 .foregroundStyle(Color.appText2)
@@ -190,7 +191,7 @@ struct AIChatView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("问点什么，或让我帮你改计划…", text: $input, axis: .vertical)
+            TextField("说一句话记计划，或问我/让我改…", text: $input, axis: .vertical)
                 .focused($inputFocused)
                 .lineLimit(1...4)
                 .font(.system(size: 15.5))
@@ -236,8 +237,14 @@ struct AIChatView: View {
     // MARK: 逻辑
 
     private func consumePendingPrompt() {
-        guard let p = store.pendingAIPrompt, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard let p = store.pendingAIPrompt else { return }
         store.pendingAIPrompt = nil
+        let t = p.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty {
+            // 从「今天」页点「＋ 一句话记」进来：只聚焦输入框，等用户说
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { inputFocused = true }
+            return
+        }
         Task { await send(p) }
     }
 

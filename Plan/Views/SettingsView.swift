@@ -237,7 +237,7 @@ struct SettingsView: View {
                     .foregroundStyle(Color.appText)
                 statusPill(store.settings.aiEnabled ? (aiHasKey ? "已启用" : "缺 Key") : "未启用", ok: ok)
             }
-            Text("接入 DeepSeek（或任意 OpenAI 兼容接口）：一句话录入交给 AI 理解，「AI」页可以聊天查改计划、拆解任务、生成每日简报 / 复盘。只在用 AI 时联网，Key 只存在本机钥匙串。")
+            Text("接入 DeepSeek（或任意 OpenAI 兼容接口）：在底部「AI」页一句话记计划（更聪明地识别长句），也可以聊天查改计划、拆解任务、生成每日简报 / 复盘。只在用 AI 时联网，Key 只存在本机钥匙串。")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Color.appText2)
                 .lineSpacing(3)
@@ -251,18 +251,7 @@ struct SettingsView: View {
             )) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("启用 AI").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.appText)
-                    Text("关闭后回到纯本地规则，不联网").font(.system(size: 11.5)).foregroundStyle(Color.appText3)
-                }
-            }
-            .tint(Color.ok)
-
-            Toggle(isOn: Binding(
-                get: { store.settings.aiParseQuickAdd },
-                set: { v in store.updateSettings { $0.aiParseQuickAdd = v } }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("一句话录入用 AI 识别").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.appText)
-                    Text("关掉则只用本地规则（更快、不联网）；AI 失败时也会自动回退本地规则").font(.system(size: 11.5)).foregroundStyle(Color.appText3)
+                    Text("关闭后不联网；仍可用「＋ 新建」或 Siri 记计划").font(.system(size: 11.5)).foregroundStyle(Color.appText3)
                 }
             }
             .tint(Color.ok)
@@ -457,7 +446,7 @@ struct SettingsView: View {
             Text("关于")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Color.appText)
-            Text("手机计划 原生版 v1.1.0 · 配合 iPhone 自带「提醒事项」「日历」使用。\n电脑上的工程在 D:\\AI工作站\\项目\\06_手机计划\\native-ios，和网页版是同一个产品。")
+            Text("手机计划 原生版 v1.2.0 · 配合 iPhone 自带「提醒事项」「日历」使用。\n电脑上的工程在 D:\\AI工作站\\项目\\06_手机计划\\native-ios，和网页版是同一个产品。")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Color.appText2)
                 .lineSpacing(3)

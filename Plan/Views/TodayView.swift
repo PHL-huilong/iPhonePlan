@@ -5,17 +5,8 @@ struct TodayView: View {
     let onOpenSettings: () -> Void
     let onOpenAI: (String) -> Void
 
-    @State private var input: String = ""
-    @State private var mode: ParseMode = .auto
-    @State private var catOverride: PlanCategory? = nil
     @State private var editorTarget: EditorTarget? = nil
     @State private var showDoneToday = false
-    @State private var aiParsing = false
-    @FocusState private var inputFocused: Bool
-
-    private var draft: ParsedDraft {
-        QuickAddParser.parse(input, mode: mode, catOverride: catOverride)
-    }
 
     var body: some View {
         let today = DateUtil.todayStr()
@@ -58,9 +49,8 @@ struct TodayView: View {
                     )
                 )
 
-                quickAddCard
-
-                if store.aiConfigured {
+                // 快捷入口（手工快速添加框已去掉：添加/提问/修改统一在底部「AI」页一句话完成）
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         aiShortcut("✨ 今日简报") {
                             onOpenAI("给我今天的简报：今天要做什么、哪些已逾期、各要注意什么，简短一点。")
@@ -68,7 +58,17 @@ struct TodayView: View {
                         aiShortcut("📝 今日复盘") {
                             onOpenAI("帮我复盘今天：完成了什么、没完成什么，给点鼓励和建议，简短一点。")
                         }
+                        aiShortcut("＋ 一句话记") {
+                            onOpenAI("")
+                        }
                         Spacer(minLength: 0)
+                    }
+                    if !store.aiConfigured {
+                        Text("AI 还没开启：到「设置 → AI 智能助手」填好 API Key，就能在底部「AI」页一句话记计划、提问或改计划。")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.appText3)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -126,196 +126,17 @@ struct TodayView: View {
         }
     }
 
-    // MARK: 快速添加
-
-    private var quickAddCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                TextField("说一句：明天 8:00 高数课", text: $input)
-                    .focused($inputFocused)
-                    .submitLabel(.done)
-                    .onSubmit { Task { await addFromInput() } }
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .font(.system(size: 16))
-                    .foregroundStyle(Color.appText)
-                    .padding(.horizontal, 13)
-                    .frame(height: 44)
-                    .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color(hex: 0x090a12).opacity(0.72)))
-                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.line2, lineWidth: 1))
-
-                Button {
-                    Task { await addFromInput() }
-                } label: {
-                    Group {
-                        if aiParsing {
-                            ProgressView().tint(.white)
-                        } else {
-                            Text("添加")
-                                .font(.system(size: 15.5, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .frame(width: 70, height: 44)
-                    .background(
-                        RoundedRectangle(cornerRadius: 13, style: .continuous)
-                            .fill(LinearGradient(colors: [.accent, .accent2], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(aiParsing)
-            }
-
-            DraftPreview(draft: draft)
-
-            if store.aiConfigured && store.settings.aiParseQuickAdd {
-                Text(aiParsing ? "✨ AI 正在理解这句话…" : "✨ AI 已开启：回车后由 AI 再智能识别一次（失败会自动用本地规则）")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Color(hex: 0x9db8ff))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            HStack(spacing: 8) {
-                Picker("类型", selection: $mode) {
-                    ForEach(ParseMode.allCases) { m in
-                        Text(m.name).tag(m)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 150)
-
-                Button(action: cycleCategory) {
-                    HStack(spacing: 5) {
-                        if !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Circle().fill(draft.category.color).frame(width: 8, height: 8)
-                        }
-                        Text(categoryChipText)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(catOverride?.color ?? Color.appText2)
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
-                    .background(Capsule().fill(Color(hex: 0x090a12).opacity(0.55)))
-                    .overlay(Capsule().strokeBorder(Color.line, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-
-                Spacer(minLength: 0)
-
-                Button("更多…") { openMore() }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.accent)
-                    .buttonStyle(.plain)
-            }
-        }
-        .padding(12)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.card)
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(LinearGradient(colors: [Color.accent.opacity(0.16), Color.accent2.opacity(0.08)], startPoint: .top, endPoint: .bottom))
-            }
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Color.accent.opacity(0.32), lineWidth: 1)
-        )
-    }
-
-    private var categoryChipText: String {
-        if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "分类：自动" }
-        return catOverride != nil ? "分类·\(draft.category.name)" : "自动·\(draft.category.name)"
-    }
-
-    private func cycleCategory() {
-        let order: [PlanCategory?] = [nil, .study, .club, .life, .other]
-        if let cur = catOverride, let i = order.firstIndex(of: cur) {
-            catOverride = order[(i + 1) % order.count]
-        } else {
-            catOverride = .study
-        }
-    }
-
-    private func addFromInput() async {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            inputFocused = true
-            return
-        }
-        let raw = input
-
-        // 1) 开了 AI：先让模型理解（乱序长句、拆句都能处理）
-        if store.aiConfigured && store.settings.aiParseQuickAdd && !aiParsing {
-            aiParsing = true
-            do {
-                var d = try await AIService.parseQuickAdd(raw, settings: store.settings, key: store.aiKey)
-                if mode == .todo {
-                    d.type = .todo
-                    d.end = ""
-                    d.allDay = d.start.isEmpty
-                } else if mode == .event {
-                    d.type = .event
-                    if d.date.isEmpty { d.date = DateUtil.todayStr() }
-                    if !d.start.isEmpty && d.end.isEmpty { d.end = DateUtil.addMinutes(d.start, 60) }
-                    d.allDay = d.start.isEmpty
-                }
-                if let c = catOverride { d.category = c }
-                aiParsing = false
-                if !d.title.isEmpty {
-                    store.add(draft: d)
-                    input = ""
-                    catOverride = nil
-                    inputFocused = true
-                    return
-                }
-            } catch {
-                aiParsing = false
-                store.showToast("AI 识别失败，已用本地规则：\(error.localizedDescription)", 3000)
-            }
-        } else if aiParsing {
-            return
-        }
-
-        // 2) 本地规则（没开 AI / AI 失败时的兜底）
-        let d = QuickAddParser.parse(raw, mode: mode, catOverride: catOverride)
-        guard !d.title.isEmpty else {
-            store.showToast("加上要做什么，例如：明天 8:00 高数课")
-            inputFocused = true
-            return
-        }
-        store.add(draft: d)
-        input = ""
-        catOverride = nil
-        inputFocused = true
-    }
-
     private func aiShortcut(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Color(hex: 0xc5d6ff))
                 .padding(.horizontal, 11)
-                .frame(height: 30)
+                .frame(height: 32)
                 .background(Capsule().fill(Color.accent.opacity(0.16)))
                 .overlay(Capsule().strokeBorder(Color.accent.opacity(0.32), lineWidth: 1))
         }
         .buttonStyle(.plain)
-    }
-
-    private func openMore() {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            editorTarget = .new(.todo)
-            return
-        }
-        let d = QuickAddParser.parse(input, mode: mode, catOverride: catOverride)
-        guard !d.title.isEmpty else {
-            store.showToast("先写上要做什么")
-            inputFocused = true
-            return
-        }
-        editorTarget = .draft(d)
     }
 
     private func syncBanner(count: Int) -> some View {
