@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "1.3.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
@@ -35,7 +35,7 @@ targets:
       path: Plan/Info.plist
       properties:
         CFBundleDisplayName: 计划
-        CFBundleShortVersionString: "1.2.0"
+        CFBundleShortVersionString: "1.3.0"
         CFBundleVersion: "1"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
@@ -43,6 +43,7 @@ targets:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Dark
         UIApplicationSupportsIndirectInputEvents: true
+        NSCameraUsageDescription: 用于拍下别人发来的消息或纸质通知，让 AI 识别内容并记成任务。
         NSRemindersFullAccessUsageDescription: 用于把你在「计划」里添加的待办写进系统「提醒事项」，并在到点时提醒你。
         NSRemindersUsageDescription: 用于把你在「计划」里添加的待办写进系统「提醒事项」。
         NSCalendarsFullAccessUsageDescription: 用于把你在「计划」里添加的日程写进系统「日历」。

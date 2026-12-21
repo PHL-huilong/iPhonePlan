@@ -288,6 +288,42 @@ struct SettingsView: View {
                 .frame(maxWidth: 160)
             }
 
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("视觉模型（识图）").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.appText)
+                    Text("发截图给 AI 用；留空 = 用上面的模型").font(.system(size: 11.5)).foregroundStyle(Color.appText3)
+                }
+                Spacer()
+                TextField("留空=同上", text: Binding(
+                    get: { store.settings.aiVisionModel },
+                    set: { v in store.updateSettings { $0.aiVisionModel = v } }
+                ))
+                .multilineTextAlignment(.trailing)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.appText2)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .frame(maxWidth: 130)
+            }
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("视觉 API 地址").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.appText)
+                    Text("留空 = 用上面的 API 地址（换了服务商才需要填）").font(.system(size: 11.5)).foregroundStyle(Color.appText3)
+                }
+                Spacer()
+                TextField("留空=同上", text: Binding(
+                    get: { store.settings.aiVisionBaseURL },
+                    set: { v in store.updateSettings { $0.aiVisionBaseURL = v } }
+                ))
+                .multilineTextAlignment(.trailing)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.appText2)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .frame(maxWidth: 130)
+            }
+
             SettingDivider()
 
             VStack(alignment: .leading, spacing: 6) {
@@ -327,7 +363,7 @@ struct SettingsView: View {
                 }
             }
 
-            Text("申请：platform.deepseek.com → API keys → 创建，复制 sk- 开头的字符串填到上面。按量计费，日常使用很省。")
+            Text("申请：platform.deepseek.com → API keys → 创建，复制 sk- 开头的字符串填到上面。按量计费，日常使用很省。\n发截图给 AI 时模型必须支持图片输入：DeepSeek 若提示不支持，可把「视觉模型」指向兼容 OpenAI 格式的识图模型（如阿里云百炼 qwen-vl-max、智谱 glm-4v、豆包视觉模型），地址可单独填。")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Color.appText3)
                 .lineSpacing(3)
@@ -446,7 +482,7 @@ struct SettingsView: View {
             Text("关于")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Color.appText)
-            Text("手机计划 原生版 v1.2.0 · 配合 iPhone 自带「提醒事项」「日历」使用。\n电脑上的工程在 D:\\AI工作站\\项目\\06_手机计划\\native-ios，和网页版是同一个产品。")
+            Text("手机计划 原生版 v1.3.0 · 配合 iPhone 自带「提醒事项」「日历」使用。\n电脑上的工程在 D:\\AI工作站\\项目\\06_手机计划\\native-ios，和网页版是同一个产品。")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Color.appText2)
                 .lineSpacing(3)

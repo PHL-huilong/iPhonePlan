@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import UIKit
 
 // MARK: - 钥匙串（只存 API Key，不写进任何文件）
 
@@ -180,15 +181,31 @@ enum AIService {
         return "\(DateUtil.pad2(c.hour ?? 0)):\(DateUtil.pad2(c.minute ?? 0))"
     }
 
-    /// 通用调用：返回 assistant 的 content 文本
-    static func complete(system: String?, user: String, settings: Settings, key: String, jsonMode: Bool) async throws -> String {
+    /// 通用调用：返回 assistant 的 content 文本。image 不为空时用视觉模型（OpenAI 兼容的 image_url 格式）。
+    static func complete(system: String?, user: String, settings: Settings, key: String, jsonMode: Bool, image: Data? = nil) async throws -> String {
         guard !key.isEmpty else { throw AIError.notConfigured }
-        guard let url = endpoint(settings.aiBaseURL) else { throw AIError.badURL }
-        var messages: [[String: String]] = []
+        let trimmedVisionBase = settings.aiVisionBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedVisionModel = settings.aiVisionModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = (image != nil && !trimmedVisionBase.isEmpty) ? trimmedVisionBase : settings.aiBaseURL
+        guard let url = endpoint(base) else { throw AIError.badURL }
+        var model = settings.aiModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if image != nil && !trimmedVisionModel.isEmpty { model = trimmedVisionModel }
+        if model.isEmpty { model = "deepseek-chat" }
+
+        var messages: [[String: Any]] = []
         if let system, !system.isEmpty { messages.append(["role": "system", "content": system]) }
-        messages.append(["role": "user", "content": user])
+        if let image {
+            let b64 = image.base64EncodedString()
+            let parts: [[String: Any]] = [
+                ["type": "text", "text": user],
+                ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(b64)"]],
+            ]
+            messages.append(["role": "user", "content": parts])
+        } else {
+            messages.append(["role": "user", "content": user])
+        }
         var body: [String: Any] = [
-            "model": settings.aiModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "deepseek-chat" : settings.aiModel,
+            "model": model,
             "messages": messages,
             "temperature": 0.2,
             "stream": false,
@@ -405,6 +422,66 @@ enum AIService {
         let content = try await complete(system: "你是连通性测试助手，只回复两个字：正常", user: "请回复：正常", settings: settings, key: key, jsonMode: false)
         return content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    // MARK: 识图：别人发来的消息截图 → 读懂要做什么 → 自动记任务 + 建议
+
+    /// 把照片/截图压到最长边 1280px 的 JPEG（够看清文字，又不至于太大）
+    static func compressImageForAI(_ image: UIImage, maxSide: CGFloat = 1280, quality: CGFloat = 0.72) -> Data? {
+        let w = image.size.width
+        let h = image.size.height
+        guard w > 0, h > 0 else { return nil }
+        let scale = min(1, maxSide / max(w, h))
+        let nw = max(1, (w * scale).rounded())
+        let nh = max(1, (h * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: nw, height: nh), format: format)
+        let resized = renderer.image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: nw, height: nh))
+            image.draw(in: CGRect(x: 0, y: 0, width: nw, height: nh))
+        }
+        return resized.jpegData(compressionQuality: quality)
+    }
+
+    static func chatVision(imageData: Data, userText: String, contextLines: String, settings: Settings, key: String, now: Date = Date()) async throws -> (reply: String, actions: [AIAction]) {
+        let today = DateUtil.fmtDate(now)
+        let system = """
+        你是「计划」App 里的 AI 助手。用户会发来一张截图或照片（常见是别人给他发的微信/QQ 消息、群通知、通知栏、纸质通知、课程表等）。请按步骤处理：
+        1. 先读懂图片里的文字和意图：是谁让用户做什么、有没有时间（几点、哪天、截止时间）、地点、要带什么。
+        2. 把该做的事整理成待办/日程，用 actions 自动记到 App 里。能从图里看出的时间要换算成具体日期（以“现在时间”为准，例如“明天”“下周三下午”“今晚 8 点前”）；图里没写时间的，按合理程度安排（比如“截止周五”就提前一天提醒），并在 reply 里说明你的假设。
+        3. reply 用简洁自然的中文，按这个结构：先一句话说“我看图里是：……”总结对方的要求；再说已记了哪些任务；最后给 1~3 条实用建议（提前准备什么、提醒时间、注意事项等）。如果图里根本没有可记的事情，就说明看到了什么并询问用户要不要记。
+        只输出一个 JSON 对象（不要 markdown、不要解释），格式：
+        {"reply":"给用户的回答","actions":[...]}
+        actions 数组可为空。每条 action 只能是下面几种之一：
+        1) 添加：{"action":"add","type":"todo 或 event","title":"...","date":"yyyy-MM-dd 或空","start":"HH:mm 或空","end":"HH:mm 或空","category":"study 或 club 或 life 或 other","important":false,"repeat":"none 或 daily 或 weekly 或 weekday 或 monthly","location":"","notes":""}
+        2) 修改：{"action":"update","id":"已有条目id","title":"可选","date":"可选","start":"可选","end":"可选","category":"可选","important":true,"repeat":"可选","location":"可选","notes":"可选"}（只放要改的字段）
+        3) 完成待办：{"action":"complete","id":"..."}
+        4) 删除：{"action":"delete","id":"..."}
+        规则：
+        - 有明确时间段、且占用一段时间的事（上课、开会、考试、活动、面试、聚会等）用 event（没给结束时间默认 1 小时后）；只是要做的一件事用 todo。
+        - category：学习=作业/考试/课/复习/背书；社团=社团/开会/例会/活动/比赛/值班；生活=买/快递/吃饭/出行/家务/医院；其余 other。重要/紧急的事情 important 设为 true。
+        - 要修改、完成、删除时，必须使用「当前数据」里真实存在的 id，不要自己造 id。
+        - reply 不要提 JSON、actions 这些内部词；不要编造图片里没有的内容。
+        今天是 \(today) \(DateUtil.weekendName(today))，现在 \(timeNowString(now))。
+        当前数据（每行：id|类型|标题|日期|时间|分类|重复|重要|完成|地点|备注）：
+        \(contextLines.isEmpty ? "（暂无数据）" : contextLines)
+        """
+        let note = userText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let user = (note.isEmpty ? "" : "用户附言：\(note)\n") + "请仔细阅读这张图片里的文字，按要求只输出 JSON。"
+        // 视觉模型不一定支持 response_format=json_object，这里用普通模式 + 提示词约束，靠 extractJSON 解析
+        let content = try await complete(system: system, user: user, settings: settings, key: key, jsonMode: false, image: imageData)
+        let json = extractJSON(content)
+        if let data = json.data(using: .utf8), let payload = try? JSONDecoder().decode(AIChatPayload.self, from: data) {
+            return (payload.reply ?? "", payload.actions ?? [])
+        }
+        let plain = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !plain.isEmpty && !plain.hasPrefix("{") {
+            return (plain, [])
+        }
+        throw AIError.badJSON
+    }
 }
 
 // MARK: - PlanStore 的 AI 扩展
@@ -451,6 +528,33 @@ extension PlanStore {
             return reply
         } catch {
             return "⚠️ \(error.localizedDescription)"
+        }
+    }
+
+    /// AI 助手（图片版）：发截图/照片 → 模型读图 → 自动建任务并给建议；返回要显示在聊天气泡里的文字
+    func runAIChatWithImage(_ image: UIImage, note: String = "") async -> String {
+        guard settings.aiEnabled else { return "AI 还没有开启：去「设置 → AI 智能助手」打开开关并填好 API Key。" }
+        let key = aiKey
+        guard !key.isEmpty else { return "还没有填 DeepSeek API Key：去「设置 → AI 智能助手」填一下。" }
+        guard let jpeg = AIService.compressImageForAI(image) else { return "⚠️ 图片读取失败，换一张试试" }
+        do {
+            let res = try await AIService.chatVision(imageData: jpeg, userText: note, contextLines: aiContextLines(), settings: settings, key: key)
+            var done: [String] = []
+            for a in res.actions {
+                if let msg = applyAIAction(a) { done.append(msg) }
+            }
+            var reply = res.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+            if reply.isEmpty { reply = done.isEmpty ? "我看完这张图了，不过没找到要记的事情。" : "看完了，已帮你记好。" }
+            if !done.isEmpty {
+                reply += "\n\n已执行：\n" + done.map { "· \($0)" }.joined(separator: "\n")
+            }
+            return reply
+        } catch {
+            var msg = error.localizedDescription
+            if case AIError.http(let code, _) = error, code == 400 {
+                msg += "。当前模型可能不支持识图：可在 设置 → AI 智能助手 → 视觉模型 / 视觉 API 地址 填一个支持图片输入的模型"
+            }
+            return "⚠️ \(msg)"
         }
     }
 

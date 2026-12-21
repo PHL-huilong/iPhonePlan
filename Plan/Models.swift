@@ -117,15 +117,18 @@ struct Settings: Codable, Equatable {
     var aiBaseURL: String = "https://api.deepseek.com"
     var aiModel: String = "deepseek-chat"
     var aiParseQuickAdd: Bool = true
+    // 识图（给 AI 发截图/图片）用的模型与地址：留空 = 用上面同一套
+    var aiVisionModel: String = ""
+    var aiVisionBaseURL: String = ""
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
         case autoWriteNative, defaultDuration, defaultReminderTime, defaultListName, defaultCalendarName, tourDone
-        case aiEnabled, aiBaseURL, aiModel, aiParseQuickAdd
+        case aiEnabled, aiBaseURL, aiModel, aiParseQuickAdd, aiVisionModel, aiVisionBaseURL
     }
 
-    // 旧版本存档里没有 AI 字段，缺失时用默认值，避免升级后读不出老数据
+    // 旧版本存档里没有新字段，缺失时用默认值，避免升级后读不出老数据
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         autoWriteNative = (try? c.decodeIfPresent(Bool.self, forKey: .autoWriteNative)) ?? true
@@ -138,6 +141,8 @@ struct Settings: Codable, Equatable {
         aiBaseURL = (try? c.decodeIfPresent(String.self, forKey: .aiBaseURL)) ?? "https://api.deepseek.com"
         aiModel = (try? c.decodeIfPresent(String.self, forKey: .aiModel)) ?? "deepseek-chat"
         aiParseQuickAdd = (try? c.decodeIfPresent(Bool.self, forKey: .aiParseQuickAdd)) ?? true
+        aiVisionModel = (try? c.decodeIfPresent(String.self, forKey: .aiVisionModel)) ?? ""
+        aiVisionBaseURL = (try? c.decodeIfPresent(String.self, forKey: .aiVisionBaseURL)) ?? ""
     }
 }
 

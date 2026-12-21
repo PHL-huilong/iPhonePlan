@@ -1,10 +1,15 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 struct AIChatView: View {
     @EnvironmentObject var store: PlanStore
     @State private var messages: [ChatMessage] = []
     @State private var input: String = ""
     @State private var sending = false
+    @State private var pickedItem: PhotosPickerItem? = nil
+    @State private var cameraImage: UIImage? = nil
+    @State private var showCamera = false
     @FocusState private var inputFocused: Bool
 
     struct ChatMessage: Identifiable {
@@ -12,6 +17,7 @@ struct AIChatView: View {
         let role: String   // "user" / "assistant"
         let text: String
         var isError = false
+        var image: UIImage? = nil
     }
 
     private let chips: [String] = [
@@ -65,6 +71,30 @@ struct AIChatView: View {
         .appBackground()
         .onAppear { consumePendingPrompt() }
         .onChange(of: store.pendingAIPrompt) { _, _ in consumePendingPrompt() }
+        .onChange(of: pickedItem) { _, item in
+            guard let item else { return }
+            Task {
+                defer { pickedItem = nil }
+                do {
+                    if let data = try await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
+                        await sendImage(img, note: "")
+                    } else {
+                        store.showToast("这张图片读取失败，换一张试试")
+                    }
+                } catch {
+                    store.showToast("这张图片读取失败：\(error.localizedDescription)")
+                }
+            }
+        }
+        .onChange(of: cameraImage) { _, img in
+            guard let img else { return }
+            cameraImage = nil
+            Task { await sendImage(img, note: "") }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker(image: $cameraImage)
+                .ignoresSafeArea()
+        }
     }
 
     // MARK: 顶部
@@ -113,6 +143,28 @@ struct AIChatView: View {
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
 
+            // 发截图/照片给 AI：别人发消息让你做事 → 截图发过来 → 自动读内容、建任务、给建议
+            PhotosPicker(selection: $pickedItem, matching: .images, photoLibrary: .shared()) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 11).fill(Color.accent.opacity(0.22)).frame(width: 38, height: 38)
+                        Image(systemName: "photo.on.rectangle.angled").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("发截图 / 图片给 AI").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.appText)
+                        Text("别人发消息让你做事？截图发来，AI 自动读内容、记任务、给建议").font(.system(size: 11.5)).foregroundStyle(Color.appText2)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.appText3)
+                }
+                .padding(11)
+                .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.accent.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Color.accent.opacity(0.32), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .disabled(!store.aiConfigured || sending)
+            .opacity((!store.aiConfigured || sending) ? 0.5 : 1)
+
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 8) {
                 ForEach(chips, id: \.self) { c in
                     Button {
@@ -143,19 +195,31 @@ struct AIChatView: View {
     @ViewBuilder
     private func bubble(_ m: ChatMessage) -> some View {
         if m.role == "user" {
-            HStack {
+            HStack(alignment: .bottom) {
                 Spacer(minLength: 44)
-                Text(m.text)
-                    .font(.system(size: 15))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.leading)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(LinearGradient(colors: [.accent, .accent2], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    )
-                    .textSelection(.enabled)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let img = m.image {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: 190, maxHeight: 260)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.line2, lineWidth: 1))
+                    }
+                    if !m.text.isEmpty {
+                        Text(m.text)
+                            .font(.system(size: 15))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(LinearGradient(colors: [.accent, .accent2], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            )
+                            .textSelection(.enabled)
+                    }
+                }
             }
         } else {
             HStack(alignment: .top, spacing: 8) {
@@ -191,6 +255,26 @@ struct AIChatView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            Menu {
+                PhotosPicker(selection: $pickedItem, matching: .images, photoLibrary: .shared()) {
+                    Label("从相册选截图 / 图片", systemImage: "photo.on.rectangle")
+                }
+                Button {
+                    showCamera = true
+                } label: {
+                    Label("拍照", systemImage: "camera")
+                }
+            } label: {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x9db8ff))
+                    .frame(width: 42, height: 42)
+                    .background(Circle().fill(Color.card))
+                    .overlay(Circle().strokeBorder(Color.line, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .disabled(sending)
+
             TextField("说一句话记计划，或问我/让我改…", text: $input, axis: .vertical)
                 .focused($inputFocused)
                 .lineLimit(1...4)
@@ -261,6 +345,18 @@ struct AIChatView: View {
         }
     }
 
+    /// 发一张截图/照片给 AI：读图 → 建任务 → 建议
+    private func sendImage(_ image: UIImage, note: String) async {
+        guard !sending else { return }
+        messages.append(ChatMessage(role: "user", text: note, image: image))
+        sending = true
+        let reply = await store.runAIChatWithImage(image, note: note)
+        sending = false
+        if !reply.isEmpty {
+            messages.append(ChatMessage(role: "assistant", text: reply, isError: reply.hasPrefix("⚠️")))
+        }
+    }
+
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             if sending {
@@ -268,6 +364,39 @@ struct AIChatView: View {
             } else if let last = messages.last {
                 withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) }
             }
+        }
+    }
+}
+
+/// 拍照（UIImagePickerController 的 SwiftUI 包装；模拟器没有相机时退回相册）
+struct CameraPicker: UIViewControllerRepresentable {
+    @Binding var image: UIImage?
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: CameraPicker
+        init(_ parent: CameraPicker) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let img = info[.originalImage] as? UIImage {
+                parent.image = img
+            }
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.dismiss()
         }
     }
 }
