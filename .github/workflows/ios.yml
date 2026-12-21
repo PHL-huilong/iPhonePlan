@@ -7,6 +7,7 @@ on:
 
 jobs:
   build:
+    # macOS arm64 运行器（macos-latest / macos-15）排队经常满载，Intel 运行器能立刻起
     runs-on: macos-15-intel
     steps:
       - name: Checkout
@@ -22,37 +23,6 @@ jobs:
 
       - name: Generate Xcode project
         run: xcodegen generate
-
-      - name: Pick an available iPhone simulator
-        id: sim
-        run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
-          data = json.load(sys.stdin)['devices']
-          best = None
-          for runtime in sorted(data.keys(), reverse=True):
-              if 'iOS' not in runtime:
-                  continue
-              for d in data[runtime]:
-                  if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
-                      best = d['udid']
-                      break
-              if best:
-                  break
-          print(best or '')
-          ")
-          echo "udid=$UDID"
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-
-      - name: Run unit tests
-        run: |
-          set -o pipefail
-          xcodebuild test \
-            -project Plan.xcodeproj \
-            -scheme Plan \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO
 
       - name: Build unsigned app
         run: |
@@ -79,3 +49,35 @@ jobs:
         with:
           name: Plan-unsigned-ipa
           path: Plan-unsigned.ipa
+
+      - name: Pick an available iPhone simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          best = None
+          for runtime in sorted(data.keys(), reverse=True):
+              if 'iOS' not in runtime:
+                  continue
+              for d in data[runtime]:
+                  if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
+                      best = d['udid']
+                      break
+              if best:
+                  break
+          print(best or '')
+          ")
+          echo "udid=$UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Plan.xcodeproj \
+            -scheme Plan \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
