@@ -225,7 +225,7 @@ final class ParserTests: XCTestCase {
     }
 
     func testCategoryOverride() {
-        let d = parse("明天 8:00 高数课", catOverride: .life)
+        let d = parse("明天 8:00 高数课", cat: .life)
         XCTAssertEqual(d.category, .life)
     }
 
