@@ -274,7 +274,7 @@ enum ExpenseAI {
 
     static func imageSystemPrompt(today: String, now: String) -> String {
         """
-        你是「计划」App「控制」页的记账助手。用户会发来一张或多张截图或照片（微信/支付宝账单、付款成功页、收据、小票、订单详情等）。今天是 \(today) \(DateUtil.weekendName(today))，现在 \(now)。
+        你是「计划」App「控制」页的记账助手。用户会发来一张或多张截图、照片，或者一段视频的若干帧画面（微信/支付宝账单、付款成功页、收据、小票、订单详情、付款录屏等）。今天是 \(today) \(DateUtil.weekendName(today))，现在 \(now)。
         请识别图片里的消费/支出记录：一张图里可能有好几笔，多张图可能是不同账单，都要分别整理出来。
         只输出一个 JSON 对象（不要 markdown、不要解释），格式：
         {"reply":"给用户的简短回应","records":[{"amount":12.5,"category":"food","note":"午饭","date":"yyyy-MM-dd"}]}
@@ -628,15 +628,16 @@ extension PlanStore {
     }
 
     /// 发账单/付款截图给 AI，识别里面的花销并记下来
-    func addExpensesFromImages(_ images: [UIImage]) async -> String {
+    func addExpensesFromImages(_ images: [UIImage], userText: String? = nil) async -> String {
         guard aiConfigured else { return "识图记账要先到 设置 → AI 智能助手 打开 AI 并填好 API Key" }
         let jpegs = images.compactMap { AIService.compressImageForAI($0) }
         guard !jpegs.isEmpty else { return "⚠️ 图片读取失败，换一张试试" }
         let today = DateUtil.todayStr()
+        let prompt = userText ?? "请识别这些图片里的消费/付款记录，按要求只输出 JSON。"
         do {
             let content = try await AIService.complete(
                 system: ExpenseAI.imageSystemPrompt(today: today, now: AIService.timeNowString()),
-                user: "请识别这些图片里的消费/付款记录，按要求只输出 JSON。",
+                user: prompt,
                 settings: settings, key: aiKey, jsonMode: false, images: jpegs)
             if let parsed = ExpenseAI.parseReply(content, today: today) {
                 if parsed.drafts.isEmpty {
@@ -653,6 +654,17 @@ extension PlanStore {
             }
             return "⚠️ \(msg)"
         }
+    }
+
+    /// 发一段视频（1 分钟内，本地已截成几帧画面）给 AI，识别里面的消费/付款记录并记账
+    func addExpensesFromVideo(_ frames: [UIImage], duration: Double) async -> String {
+        guard aiConfigured else { return "识图记账要先到 设置 → AI 智能助手 打开 AI 并填好 API Key" }
+        guard !frames.isEmpty else { return "⚠️ 视频画面读取失败，换一个试试" }
+        let use = Array(frames.prefix(8))
+        let secs = max(1, Int(duration.rounded()))
+        let step = max(1, Int((duration / Double(max(1, use.count))).rounded()))
+        let hint = "这是用户发来的一段视频（约 \(secs) 秒）按时间顺序均匀截取的 \(use.count) 张画面（每张间隔约 \(step) 秒，只有画面、没有声音），可能是付款过程录屏、账单/订单页面、聊天记录或收据。请识别里面出现的消费/支出记录（同一笔在连续几帧里重复出现时只记一次），按要求只输出 JSON。"
+        return await addExpensesFromImages(use, userText: hint)
     }
 
     /// 让 AI 根据所有花销数据总结趋势、习惯和建议，结果存进 expenseInsight

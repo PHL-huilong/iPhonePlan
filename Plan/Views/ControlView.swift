@@ -12,6 +12,8 @@ struct ControlView: View {
     @State private var analyzing = false
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
+    @State private var pickedVideo: PhotosPickerItem? = nil
+    @State private var showVideoPicker = false
     @FocusState private var inputFocused: Bool
     @State private var period: TrendPeriod = .week
     @State private var editingRecord: ExpenseRecord? = nil
@@ -119,6 +121,12 @@ struct ControlView: View {
         }
         .appBackground()
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedItems, matching: .images)
+        .photosPicker(isPresented: $showVideoPicker, selection: $pickedVideo, matching: .videos)
+        .onChange(of: pickedVideo) { _, item in
+            guard let item else { return }
+            pickedVideo = nil
+            Task { await handleVideo(item) }
+        }
         .onChange(of: pickedItems) { _, items in
             guard !items.isEmpty else { return }
             let queue = Array(items.prefix(maxImagesPerSend))
@@ -168,7 +176,7 @@ struct ControlView: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 7) {
                 guideLine("在下面输入「午饭 15」「昨天打车 23.5」「买书 45，奶茶 12」")
-                guideLine("点左下角图标，发微信 / 支付宝账单截图，AI 自动认金额并记账")
+                guideLine("点左下角图标，发微信 / 支付宝账单截图，或 1 分钟内的付款录屏 / 账单视频，AI 自动认金额并记账")
                 guideLine("自动生成：今日 / 本周 / 本月金额、周期对比表、每日趋势图、分类占比")
                 guideLine("点「让 AI 分析我的花销」，总结金额变化、消费习惯和省钱建议")
                 guideLine("点任意一条记录可改金额 / 分类 / 日期，左滑可删除")
@@ -577,8 +585,24 @@ struct ControlView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            Button {
-                openPhotoPicker()
+            Menu {
+                Button {
+                    // 等菜单收起后再弹系统相册选择器，否则会被菜单的收起动画吞掉
+                    inputFocused = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        openPhotoPicker()
+                    }
+                } label: {
+                    Label("从相册选账单截图 / 图片", systemImage: "photo.on.rectangle")
+                }
+                Button {
+                    inputFocused = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        openVideoPicker()
+                    }
+                } label: {
+                    Label("从相册选视频（1 分钟内）", systemImage: "video")
+                }
             } label: {
                 Image(systemName: "doc.text.viewfinder")
                     .font(.system(size: 18, weight: .semibold))
@@ -589,9 +613,9 @@ struct ControlView: View {
             }
             .buttonStyle(.plain)
             .disabled(sending)
-            .accessibilityLabel("发账单截图给 AI 记账")
+            .accessibilityLabel("发账单截图或视频给 AI 记账")
 
-            TextField("记一笔：午饭 15 · 打车 23.5 · 也可以发账单截图", text: $input, axis: .vertical)
+            TextField("记一笔：午饭 15 · 打车 23.5 · 也可以发账单截图/视频", text: $input, axis: .vertical)
                 .focused($inputFocused)
                 .lineLimit(1...4)
                 .font(.system(size: 15))
@@ -658,6 +682,55 @@ struct ControlView: View {
             }
         } else {
             showPhotoPicker = true
+        }
+    }
+
+    private func openVideoPicker() {
+        pickedVideo = nil
+        if inputFocused {
+            inputFocused = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                showVideoPicker = true
+            }
+        } else {
+            showVideoPicker = true
+        }
+    }
+
+    /// 收到视频：检查 ≤ 1 分钟 → 本地均匀截几帧画面 → 让 AI 识别里面的消费记录并记账（只取画面，不含声音）
+    private func handleVideo(_ item: PhotosPickerItem) async {
+        guard !sending else { return }
+        inputFocused = false
+        sending = true
+        do {
+            guard let video = try await item.loadTransferable(type: PickedVideoFile.self) else {
+                sending = false
+                store.showToast("视频读取失败，换一个试试", 3000)
+                return
+            }
+            defer { try? FileManager.default.removeItem(at: video.url) }
+            let dur = await VideoFrames.duration(of: video.url)
+            guard VideoFrames.isWithinLimit(dur) else {
+                sending = false
+                if dur > VideoFrames.maxDuration + VideoFrames.durationTolerance {
+                    store.showToast("这个视频有 \(Int(dur.rounded())) 秒，超过 1 分钟了\n先剪到 1 分钟以内再发", 3600)
+                } else {
+                    store.showToast("视频读取失败，换一个试试", 3000)
+                }
+                return
+            }
+            let frames = await VideoFrames.extractFrames(from: video.url)
+            guard !frames.isEmpty else {
+                sending = false
+                store.showToast("没能从这个视频里读取画面", 3000)
+                return
+            }
+            let msg = await store.addExpensesFromVideo(frames, duration: dur)
+            sending = false
+            if !msg.isEmpty { store.showToast(msg, 3800) }
+        } catch {
+            sending = false
+            store.showToast("视频读取失败：\(error.localizedDescription)", 3400)
         }
     }
 }
