@@ -9,8 +9,11 @@ struct AIChatView: View {
     @State private var sending = false
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
+    @State private var pickedVideo: PhotosPickerItem? = nil
+    @State private var showVideoPicker = false
     @State private var cameraImage: UIImage? = nil
     @State private var showCamera = false
+    @State private var busyText = "AI 正在想…"
     @FocusState private var inputFocused: Bool
 
     /// 一次最多发给 AI 的图片张数
@@ -48,7 +51,7 @@ struct AIChatView: View {
                         if sending {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)
-                                Text("AI 正在想…")
+                                Text(busyText)
                                     .font(.system(size: 13))
                                     .foregroundStyle(Color.appText3)
                             }
@@ -110,6 +113,11 @@ struct AIChatView: View {
             cameraImage = nil
             Task { await sendImages([img], note: "") }
         }
+        .onChange(of: pickedVideo) { _, item in
+            guard let item else { return }
+            pickedVideo = nil
+            Task { await handleVideo(item) }
+        }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker(image: $cameraImage)
                 .ignoresSafeArea()
@@ -118,6 +126,8 @@ struct AIChatView: View {
         // 之前把 PhotosPicker 直接放进 Menu 里，点菜单项时菜单收起会把选择器吞掉，点不进去
         // 用数组绑定 = 可以一次选多张截图/照片一起发给 AI
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedItems, matching: .images)
+        // 视频（只要 1 分钟以内的）：选好后本地截几帧画面，当成多张图发给 AI
+        .photosPicker(isPresented: $showVideoPicker, selection: $pickedVideo, matching: .videos)
     }
 
     // MARK: 顶部
@@ -166,7 +176,7 @@ struct AIChatView: View {
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
 
-            // 发截图/照片给 AI：别人发消息让你做事 → 截图发过来 → 自动读内容、建任务、给建议
+            // 发截图/照片/短视频给 AI：别人发消息让你做事 → 截图发过来 → 自动读内容、建任务、给建议
             Button {
                 openPhotoPicker()
             } label: {
@@ -176,7 +186,7 @@ struct AIChatView: View {
                         Image(systemName: "photo.on.rectangle.angled").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.accent)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("发截图 / 图片给 AI").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.appText)
+                        Text("发截图 / 图片 / 短视频给 AI").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.appText)
                         Text("别人发消息让你做事？截图发来（可一次选多张），AI 自动读内容、记任务、给建议").font(.system(size: 11.5)).foregroundStyle(Color.appText2)
                     }
                     Spacer(minLength: 0)
@@ -310,6 +320,16 @@ struct AIChatView: View {
                 } label: {
                     Label("拍照", systemImage: "camera")
                 }
+                Button {
+                    // 视频选择器同样等菜单收起后再弹
+                    inputFocused = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        pickedVideo = nil
+                        showVideoPicker = true
+                    }
+                } label: {
+                    Label("从相册选视频（1 分钟内）", systemImage: "video")
+                }
             } label: {
                 Image(systemName: "photo.on.rectangle.angled")
                     .font(.system(size: 18, weight: .semibold))
@@ -414,8 +434,65 @@ struct AIChatView: View {
         inputFocused = false
         messages.append(ChatMessage(role: "user", text: note, images: imgs))
         sending = true
+        busyText = "AI 正在想…"
         let reply = await store.runAIChatWithImages(imgs, note: note)
         sending = false
+        if !reply.isEmpty {
+            messages.append(ChatMessage(role: "assistant", text: reply, isError: reply.hasPrefix("⚠️")))
+        }
+    }
+
+    /// 收到视频：检查 ≤ 1 分钟 → 本地均匀截几帧画面 → 当多图消息发给 AI（只取画面，不含声音）
+    private func handleVideo(_ item: PhotosPickerItem) async {
+        guard !sending else { return }
+        inputFocused = false
+        sending = true
+        busyText = "正在读取视频…"
+        do {
+            guard let video = try await item.loadTransferable(type: PickedVideoFile.self) else {
+                sending = false
+                store.showToast("视频读取失败，换一个试试", 3000)
+                return
+            }
+            defer { try? FileManager.default.removeItem(at: video.url) }
+            let dur = await VideoFrames.duration(of: video.url)
+            guard VideoFrames.isWithinLimit(dur) else {
+                sending = false
+                if dur > VideoFrames.maxDuration + VideoFrames.durationTolerance {
+                    store.showToast("这个视频有 \(Int(dur.rounded())) 秒，超过 1 分钟了\n先剪到 1 分钟以内再发", 3600)
+                } else {
+                    store.showToast("视频读取失败，换一个试试", 3000)
+                }
+                return
+            }
+            busyText = "正在从视频里截取画面…"
+            let frames = await VideoFrames.extractFrames(from: video.url)
+            guard !frames.isEmpty else {
+                sending = false
+                store.showToast("没能从这个视频里读取画面", 3000)
+                return
+            }
+            sending = false
+            await sendVideo(frames: frames, duration: dur)
+        } catch {
+            sending = false
+            store.showToast("视频读取失败：\(error.localizedDescription)", 3400)
+        }
+        busyText = "AI 正在想…"
+    }
+
+    private func sendVideo(frames: [UIImage], duration: Double) async {
+        guard !sending, !frames.isEmpty else { return }
+        let secs = max(1, Int(duration.rounded()))
+        let step = max(1, Int((duration / Double(frames.count)).rounded()))
+        let note = "这是用户发来的一段视频（约 \(secs) 秒），按时间顺序均匀截取了 \(frames.count) 张画面（每张间隔约 \(step) 秒），只包含画面、没有声音。请把这些画面当成一段视频来看：理解视频里发生了什么、有没有别人交代的事情或屏幕上的文字，像看图片消息一样处理并按要求只输出 JSON。"
+        inputFocused = false
+        messages.append(ChatMessage(role: "user", text: "🎬 视频（\(secs) 秒 · 截取 \(frames.count) 帧画面）", images: frames))
+        sending = true
+        busyText = "AI 正在看视频画面…"
+        let reply = await store.runAIChatWithImages(frames, note: note)
+        sending = false
+        busyText = "AI 正在想…"
         if !reply.isEmpty {
             messages.append(ChatMessage(role: "assistant", text: reply, isError: reply.hasPrefix("⚠️")))
         }
