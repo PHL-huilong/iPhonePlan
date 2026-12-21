@@ -13,7 +13,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Show Xcode version
-        run: xcodebuild -version
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | tail -n 20
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -44,26 +46,26 @@ jobs:
 
       - name: Run unit tests
         run: |
+          set -o pipefail
           xcodebuild test \
             -project Plan.xcodeproj \
             -scheme Plan \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            | tail -n 80
+            CODE_SIGNING_ALLOWED=NO
 
       - name: Build unsigned app
         run: |
+          set -o pipefail
           xcodebuild build \
             -project Plan.xcodeproj \
             -scheme Plan \
             -configuration Release \
-            -sdk iphoneOS \
+            -destination "generic/platform=iOS" \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            | tail -n 40
+            CODE_SIGN_IDENTITY=""
 
       - name: Package unsigned IPA
         run: |

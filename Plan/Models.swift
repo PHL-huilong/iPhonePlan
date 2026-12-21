@@ -202,8 +202,8 @@ enum DateUtil {
         return h * 60 + m
     }
 
-    static func fmtMinutes(_ min: Int) -> String {
-        let v = max(0, min(23 * 60 + 59, min))
+    static func fmtMinutes(_ minutes: Int) -> String {
+        let v = max(0, Swift.min(23 * 60 + 59, minutes))
         return "\(pad2(v / 60)):\(pad2(v % 60))"
     }
 
