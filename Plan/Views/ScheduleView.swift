@@ -3,6 +3,7 @@ import SwiftUI
 struct ScheduleView: View {
     @EnvironmentObject var store: PlanStore
     @State private var editorTarget: EditorTarget? = nil
+    @State private var openID: String? = nil
 
     private struct DayGroup: Identifiable {
         let date: String
@@ -46,9 +47,12 @@ struct ScheduleView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             dayHead(g.date, today: today, count: g.items.count)
                             ForEach(g.items) { it in
-                                EventCard(item: it)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { editorTarget = .existing(it.id) }
+                                SwipeEventCard(
+                                    item: it,
+                                    openID: $openID,
+                                    onOpen: { editorTarget = .existing(it.id) },
+                                    onDelete: { store.delete(id: it.id) }
+                                )
                             }
                         }
                     }

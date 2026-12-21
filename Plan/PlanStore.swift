@@ -11,11 +11,16 @@ final class PlanStore: ObservableObject {
     @Published var toastMessage: String? = nil
     /// 从「今天」页点 AI 按钮时带过去、让 AI 页自动发送的提示词
     @Published var pendingAIPrompt: String? = nil
+    /// 「控制」页的花销记录（单独存 expenses.json，不动原来的 data.json）
+    @Published var expenses: [ExpenseRecord] = []
+    /// 「控制」页最近一次 AI 分析结果
+    @Published var expenseInsight: String = ""
 
     private var toastTask: Task<Void, Never>? = nil
 
     private init() {
         load()
+        loadExpenses()
     }
 
     // MARK: 持久化（Application Support/Plan/data.json）
@@ -54,6 +59,80 @@ final class PlanStore: ObservableObject {
     func updateSettings(_ change: (inout Settings) -> Void) {
         change(&settings)
         persist()
+    }
+
+    // MARK: 花销记录持久化（Application Support/Plan/expenses.json）
+
+    private struct PersistedExpenses: Codable {
+        var expenses: [ExpenseRecord] = []
+        var insight: String = ""
+    }
+
+    private var expensesFileURL: URL { dirURL.appendingPathComponent("expenses.json") }
+
+    private func loadExpenses() {
+        guard let data = try? Data(contentsOf: expensesFileURL),
+              let p = try? JSONDecoder().decode(PersistedExpenses.self, from: data) else { return }
+        expenses = p.expenses
+        expenseInsight = p.insight
+    }
+
+    private func persistExpenses() {
+        do {
+            try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(PersistedExpenses(expenses: expenses, insight: expenseInsight))
+            try data.write(to: expensesFileURL, options: .atomic)
+        } catch {
+            print("persist expenses failed: \(error)")
+        }
+    }
+
+    // MARK: 花销记录增删改
+
+    @discardableResult
+    func addExpenses(_ drafts: [ExpenseDraft]) -> [ExpenseRecord] {
+        var added: [ExpenseRecord] = []
+        for d in drafts {
+            let amt = (d.amount * 100).rounded() / 100
+            guard amt > 0, amt.isFinite else { continue }
+            let date = DateUtil.isValidDate(d.date) ? d.date : DateUtil.todayStr()
+            let r = ExpenseRecord(date: date, amount: amt, category: d.category,
+                                  note: d.note.trimmingCharacters(in: .whitespacesAndNewlines))
+            expenses.append(r)
+            added.append(r)
+        }
+        if !added.isEmpty { persistExpenses() }
+        return added
+    }
+
+    func updateExpense(_ edited: ExpenseRecord) {
+        guard let idx = expenses.firstIndex(where: { $0.id == edited.id }) else { return }
+        var it = edited
+        it.amount = (max(0, it.amount) * 100).rounded() / 100
+        it.note = it.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !DateUtil.isValidDate(it.date) { it.date = DateUtil.todayStr() }
+        expenses[idx] = it
+        persistExpenses()
+        showToast("已保存")
+    }
+
+    func deleteExpense(id: String) {
+        guard let idx = expenses.firstIndex(where: { $0.id == id }) else { return }
+        let it = expenses.remove(at: idx)
+        persistExpenses()
+        showToast("已删除「\(it.note.isEmpty ? it.category.name : it.note)」")
+    }
+
+    func setExpenseInsight(_ text: String) {
+        expenseInsight = text
+        persistExpenses()
+    }
+
+    func clearAllExpenses() {
+        expenses.removeAll()
+        expenseInsight = ""
+        persistExpenses()
+        showToast("已清空花销记录")
     }
 
     // MARK: 轻提示
@@ -155,13 +234,27 @@ final class PlanStore: ObservableObject {
             it.eventIdentifier = nil
             it.syncDirty = false
         } else if coreChanged && old.isSynced {
-            it.syncDirty = true
+            // 日程：保存的同一刻就写进苹果「日历」，不等后台 Task 调度（之前会有一点点延迟）
+            if it.type == .event && settings.autoWriteNative && NativeSync.shared.eventsAuthorized {
+                do {
+                    if let eid = try NativeSync.shared.writeEventNow(for: it, calendarName: settings.defaultCalendarName, defaultDuration: settings.defaultDuration) {
+                        it.eventIdentifier = eid
+                        it.syncDirty = false
+                    } else {
+                        it.syncDirty = true
+                    }
+                } catch {
+                    it.syncDirty = true
+                }
+            } else {
+                it.syncDirty = true
+            }
         }
 
         items[idx] = it
         persist()
         showToast(coreChanged && it.syncDirty ? "已保存 · 正在重新写入原生" : "已保存")
-        if coreChanged && settings.autoWriteNative {
+        if coreChanged && settings.autoWriteNative && it.syncDirty {
             Task { await syncItem(id: it.id) }
         }
     }

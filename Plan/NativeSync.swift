@@ -119,6 +119,14 @@ final class NativeSync {
             let ok = await requestEvents()
             if !ok && !eventsAuthorized { return nil }
         }
+        return try writeEventNow(for: item, calendarName: calendarName, defaultDuration: defaultDuration)
+    }
+
+    /// 同步写入/更新日历日程（已经拿到日历权限时用；不申请权限、不等 Task 调度）。
+    /// 编辑已有日程时在保存的同一刻立刻写进苹果「日历」，没有延迟。
+    @discardableResult
+    func writeEventNow(for item: PlanItem, calendarName: String, defaultDuration: Int) throws -> String? {
+        guard eventsAuthorized else { return nil }
         let event: EKEvent
         var isNew = false
         if let id = item.eventIdentifier, let existing = store.calendarItem(withIdentifier: id) as? EKEvent {

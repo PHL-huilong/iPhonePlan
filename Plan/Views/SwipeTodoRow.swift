@@ -1,21 +1,29 @@
 import SwiftUI
 import UIKit
 
-/// 可以往左滑的待办行（仿苹果原生「提醒事项 / 邮件」的左滑效果）：
-/// - 往左滑：整行跟着手指走，右边露出红色「删除」按钮；松手吸到滑开或弹回，**不会自己删**；
-/// - 点红色「删除」按钮才真正删除（点了才会删，避免滑过头误删）；
-/// - 滑开后往右滑 / 点这一行的其他地方 = 收回去；
-/// - 点左边圆圈 = 完成/取消完成；点其他位置 = 打开编辑（与原来一致）。
+/// 通用的「左滑露出删除按钮」容器（仿苹果原生「提醒事项 / 邮件」的左滑效果）：
+/// - 往左滑：内容跟着手指走，右边露出红色「删除」按钮；松手只在「滑开 / 弹回」之间吸附，**不会自己删**；
+/// - 点红色「删除」按钮才真正调用 onDelete；
+/// - 滑开后往右滑 / 点内容（由 onTap 决定）= 收回；
+/// - 滑过删除按钮后再拖也只有很小的橡皮筋阻尼。
 ///
 /// 手势用 UIKit 的 UIPanGestureRecognizer 盖在行上，因为 SwiftUI 的 DragGesture 没法
 /// 既只拦截「横向」拖动、又不影响纵向滚动，也没法让外层分页 TabView 把横滑让给这一行。
-struct SwipeTodoRow: View {
-    let item: PlanItem
-    var showTopLine: Bool = false
+struct SwipeRow<Content: View>: View {
+    let rowID: String
     @Binding var openID: String?
-    let onToggle: () -> Void
-    let onOpen: () -> Void
+    /// 手指点按的位置（相对于这一行的左上角）；是否收回/打开编辑由调用方决定
+    let onTap: (CGPoint) -> Void
     let onDelete: () -> Void
+    let content: () -> Content
+
+    init(rowID: String, openID: Binding<String?>, onTap: @escaping (CGPoint) -> Void, onDelete: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
+        self.rowID = rowID
+        self._openID = openID
+        self.onTap = onTap
+        self.onDelete = onDelete
+        self.content = content
+    }
 
     @State private var offset: CGFloat = 0
     @State private var dragging = false
@@ -25,79 +33,49 @@ struct SwipeTodoRow: View {
     /// 滑过删除按钮后再多拖一点时的橡皮筋余量
     private let maxOverdrag: CGFloat = 14
 
-    private var isOpen: Bool { openID == item.id }
+    private var isOpen: Bool { openID == rowID }
     private var restingOffset: CGFloat { isOpen ? -revealWidth : 0 }
-
     private var snapAnimation: Animation { .spring(response: 0.34, dampingFraction: 0.86) }
 
     var body: some View {
-        // 前景（待办内容 + 手势层）左右移动；底下固定一层整行红底 + 右侧「删除」按钮，
-        // 前景往左滑开后露出。背景用 .background 挂在前景上，尺寸自动跟行高一致。
-        VStack(spacing: 0) {
-            if showTopLine {
-                Rectangle()
-                    .fill(Color.line)
-                    .frame(height: 1)
-                    .padding(.leading, 49)
-            }
-            TodoRow(item: item, onToggle: onToggle, onTap: onOpen)
-        }
-        .background(Color.card)
-        .overlay(
-            RowGestureOverlay(
-                isOpen: isOpen,
-                onTap: { location in
-                    if isOpen {
+        content()
+            .overlay(
+                RowGestureOverlay(
+                    isOpen: isOpen,
+                    onTap: onTap,
+                    onPanBegan: { dragging = true },
+                    onPanChanged: { dx in
+                        dragging = true
+                        offset = rubberBanded(restingOffset + dx)
+                    },
+                    onPanEnded: { dx, velocityX in
+                        dragging = false
+                        // 松手后的落点：当前位置 + 按速度往前带一点（0.14 秒）
+                        let projected = restingOffset + dx + velocityX * 0.14
+                        let shouldOpen = projected < -revealWidth / 2
+                        // 注意：这里只决定「滑开还是收回」，永远不在滑动里直接删除
                         withAnimation(snapAnimation) {
-                            openID = nil
-                            offset = 0
+                            openID = shouldOpen ? rowID : nil
+                            offset = shouldOpen ? -revealWidth : 0
                         }
-                        return
+                    },
+                    onPanCancelled: {
+                        dragging = false
+                        withAnimation(snapAnimation) { offset = restingOffset }
                     }
-                    if openID != nil {
-                        // 已经有别的行滑开了：这一下只用来把它收回去
-                        withAnimation(snapAnimation) { openID = nil }
-                        return
-                    }
-                    // 左边 46pt 是完成圆圈（TodoRow: 左内边距 8 + 圆圈 30 + 间距 11）
-                    if location.x <= 46 { onToggle() } else { onOpen() }
-                },
-                onPanBegan: {
-                    dragging = true
-                },
-                onPanChanged: { dx in
-                    dragging = true
-                    offset = rubberBanded(restingOffset + dx)
-                },
-                onPanEnded: { dx, velocityX in
-                    dragging = false
-                    // 松手后的落点：当前位置 + 按速度往前带一点（0.14 秒）
-                    let projected = restingOffset + dx + velocityX * 0.14
-                    let shouldOpen = projected < -revealWidth / 2
-                    // 注意：这里只决定「滑开还是收回」，永远不在滑动里直接删除
-                    withAnimation(snapAnimation) {
-                        openID = shouldOpen ? item.id : nil
-                        offset = shouldOpen ? -revealWidth : 0
-                    }
-                },
-                onPanCancelled: {
-                    dragging = false
-                    withAnimation(snapAnimation) {
-                        offset = restingOffset
-                    }
-                }
+                )
             )
-        )
-        .offset(x: offset)
-        .background(alignment: .trailing) { deleteBackground }
-        .onChange(of: isOpen) { _, open in
-            // 别的行被滑开 / 自己被关掉时，跟着收拢或展开
-            guard !dragging else { return }
-            withAnimation(snapAnimation) {
-                offset = open ? -revealWidth : 0
+            .offset(x: offset)
+            .background(alignment: .trailing) {
+                deleteBackground
+                    .opacity(offset < -0.5 ? 1 : 0)
             }
-        }
-        .sensoryFeedback(.selection, trigger: isOpen)
+            .onChange(of: isOpen) { _, open in
+                // 别的行被滑开 / 自己被关掉时，跟着收拢或展开
+                guard !dragging else { return }
+                withAnimation(snapAnimation) { offset = open ? -revealWidth : 0 }
+            }
+            .sensoryFeedback(.selection, trigger: isOpen)
     }
 
     /// 往左：0 ~ -revealWidth 跟手；再往左只有很小的橡皮筋阻尼，不会无限拖走
@@ -127,7 +105,7 @@ struct SwipeTodoRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("删除 \(item.title)")
+            .accessibilityLabel("删除")
         }
     }
 
@@ -139,10 +117,78 @@ struct SwipeTodoRow: View {
             onDelete()
         }
     }
+
 }
 
-/// 盖在待办行上的透明 UIView：
-/// - 点按 → 回调位置（左圈完成 / 其他编辑）
+/// 收回已滑开的行
+func closeSwipeRow(_ openID: Binding<String?>) {
+    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { openID.wrappedValue = nil }
+}
+
+// MARK: - 待办行（左边圆圈=完成，其余=编辑，左滑删除）
+
+struct SwipeTodoRow: View {
+    let item: PlanItem
+    var showTopLine: Bool = false
+    @Binding var openID: String?
+    let onToggle: () -> Void
+    let onOpen: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        SwipeRow(rowID: item.id, openID: $openID, onTap: { location in
+            if openID == item.id {
+                closeSwipeRow($openID)
+                return
+            }
+            if openID != nil {
+                // 已经有别的行滑开了：这一下只用来把它收回去
+                closeSwipeRow($openID)
+                return
+            }
+            // 左边 46pt 是完成圆圈（TodoRow: 左内边距 8 + 圆圈 30 + 间距 11）
+            if location.x <= 46 { onToggle() } else { onOpen() }
+        }, onDelete: onDelete) {
+            VStack(spacing: 0) {
+                if showTopLine {
+                    Rectangle()
+                        .fill(Color.line)
+                        .frame(height: 1)
+                        .padding(.leading, 49)
+                }
+                TodoRow(item: item, onToggle: onToggle, onTap: onOpen)
+            }
+            .background(Color.card)
+        }
+    }
+}
+
+// MARK: - 日程卡片（点=编辑，左滑删除）
+
+struct SwipeEventCard: View {
+    let item: PlanItem
+    @Binding var openID: String?
+    let onOpen: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        SwipeRow(rowID: item.id, openID: $openID, onTap: { _ in
+            if openID != nil {
+                closeSwipeRow($openID)
+            } else {
+                onOpen()
+            }
+        }, onDelete: onDelete) {
+            EventCard(item: item)
+                .contentShape(Rectangle())
+        }
+        // 日程卡片自己是圆角卡片：裁成圆角，滑开露出的红底也在圆角里
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+    }
+}
+
+/// 盖在行上的透明 UIView：
+/// - 点按 → 回调位置
 /// - 横向拖动 → 回调位移；纵向拖动直接放行给外层 ScrollView
 /// - 外层分页 TabView 的横滑会等这里的手势先失败，所以左滑时页面不会跟着翻页，
 ///   而从空白处或往右滑（行没滑开时）仍然可以正常切换页面。

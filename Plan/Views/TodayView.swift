@@ -8,6 +8,7 @@ struct TodayView: View {
     @State private var editorTarget: EditorTarget? = nil
     @State private var showDoneToday = false
     @State private var doneOpenID: String? = nil
+    @State private var eventOpenID: String? = nil
 
     var body: some View {
         let today = DateUtil.todayStr()
@@ -86,9 +87,12 @@ struct TodayView: View {
                         EmptyLine(text: "今天没有日程安排")
                     } else {
                         ForEach(evs) { it in
-                            EventCard(item: it)
-                                .contentShape(Rectangle())
-                                .onTapGesture { editorTarget = .existing(it.id) }
+                            SwipeEventCard(
+                                item: it,
+                                openID: $eventOpenID,
+                                onOpen: { editorTarget = .existing(it.id) },
+                                onDelete: { store.delete(id: it.id) }
+                            )
                         }
                     }
                 }

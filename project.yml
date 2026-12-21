@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.5.0"
+    MARKETING_VERSION: "1.6.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
@@ -35,7 +35,7 @@ targets:
       path: Plan/Info.plist
       properties:
         CFBundleDisplayName: 计划
-        CFBundleShortVersionString: "1.5.0"
+        CFBundleShortVersionString: "1.6.0"
         CFBundleVersion: "1"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
