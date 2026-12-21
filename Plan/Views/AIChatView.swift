@@ -56,7 +56,8 @@ struct AIChatView: View {
                     .padding(.top, 6)
                     .padding(.bottom, 16)
                 }
-                .scrollDismissesKeyboard(.interactively)
+                .scrollDismissesKeyboard(.immediately)
+                .simultaneousGesture(TapGesture().onEnded { inputFocused = false })
                 .onChange(of: messages.count) { _, _ in
                     scrollToBottom(proxy)
                 }
@@ -69,6 +70,13 @@ struct AIChatView: View {
             inputBar
         }
         .appBackground()
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("收起键盘") { inputFocused = false }
+                    .font(.system(size: 15, weight: .semibold))
+            }
+        }
         .onAppear { consumePendingPrompt() }
         .onChange(of: store.pendingAIPrompt) { _, _ in consumePendingPrompt() }
         .onChange(of: pickedItem) { _, item in
@@ -337,6 +345,7 @@ struct AIChatView: View {
         guard !text.isEmpty, !sending else { return }
         messages.append(ChatMessage(role: "user", text: text))
         input = ""
+        inputFocused = false
         sending = true
         let reply = await store.runAIChat(text)
         sending = false
@@ -348,6 +357,7 @@ struct AIChatView: View {
     /// 发一张截图/照片给 AI：读图 → 建任务 → 建议
     private func sendImage(_ image: UIImage, note: String) async {
         guard !sending else { return }
+        inputFocused = false
         messages.append(ChatMessage(role: "user", text: note, image: image))
         sending = true
         let reply = await store.runAIChatWithImage(image, note: note)

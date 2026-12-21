@@ -32,23 +32,23 @@ struct RootView: View {
         ZStack(alignment: .bottom) {
             Color.appBg.ignoresSafeArea()
 
-            Group {
-                switch tab {
-                case .today:
-                    TodayView(onOpenSettings: { tab = .settings }, onOpenAI: { prompt in
-                        store.pendingAIPrompt = prompt
-                        tab = .ai
-                    })
-                case .todos:
-                    TodosView()
-                case .schedule:
-                    ScheduleView()
-                case .ai:
-                    AIChatView()
-                case .settings:
-                    SettingsView()
-                }
+            // 可以左右滑动切换页面，也可以点底部标签切换
+            TabView(selection: $tab) {
+                TodayView(onOpenSettings: { tab = .settings }, onOpenAI: { prompt in
+                    store.pendingAIPrompt = prompt
+                    tab = .ai
+                })
+                .tag(AppTab.today)
+                TodosView()
+                    .tag(AppTab.todos)
+                ScheduleView()
+                    .tag(AppTab.schedule)
+                AIChatView()
+                    .tag(AppTab.ai)
+                SettingsView()
+                    .tag(AppTab.settings)
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             VStack(spacing: 0) {
