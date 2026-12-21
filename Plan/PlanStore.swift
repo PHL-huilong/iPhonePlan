@@ -58,11 +58,11 @@ final class PlanStore: ObservableObject {
 
     // MARK: 轻提示
 
-    func showToast(_ msg: String) {
+    func showToast(_ msg: String, _ ms: UInt64 = 2200) {
         toastMessage = msg
         toastTask?.cancel()
         toastTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            try? await Task.sleep(nanoseconds: ms * 1_000_000)
             if Task.isCancelled { return }
             if self?.toastMessage == msg { self?.toastMessage = nil }
         }
