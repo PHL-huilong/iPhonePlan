@@ -8,7 +8,7 @@ final class ParserTests: XCTestCase {
         DateUtil.dateTime(date: "2026-12-21", time: "10:00") ?? Date()
     }
 
-    private func parse(_ s: String, mode: ParseMode = .auto, cat: Category? = nil) -> ParsedDraft {
+    private func parse(_ s: String, mode: ParseMode = .auto, cat: PlanCategory? = nil) -> ParsedDraft {
         QuickAddParser.parse(s, mode: mode, catOverride: cat, now: now)
     }
 

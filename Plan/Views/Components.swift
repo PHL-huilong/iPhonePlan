@@ -206,7 +206,7 @@ struct TodoList: View {
 // MARK: - 小标签
 
 struct CategoryPill: View {
-    let category: Category
+    let category: PlanCategory
 
     var body: some View {
         HStack(spacing: 4) {

@@ -63,7 +63,7 @@ struct EditorView: View {
 
                 Section {
                     HStack(spacing: 7) {
-                        ForEach(Category.allCases) { c in
+                        ForEach(PlanCategory.allCases) { c in
                             Button {
                                 item.category = c
                             } label: {

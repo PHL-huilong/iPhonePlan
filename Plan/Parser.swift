@@ -84,7 +84,7 @@ enum QuickAddParser {
     static let CLUB_WORDS = "(社团|开会|例会|班会|活动|比赛|训练|值班|志愿|晚会|排练|彩排|签到|大智小成|协会|学生会|考核)"
     static let LIFE_WORDS = "(买|快递|取件|寄件|吃饭|午饭|晚饭|早饭|理发|缴费|交费|充值|还书|借书|洗衣服|医院|药|银行|取钱|车票|回家|洗澡|起床|睡觉|跑步|健身|锻炼|运动|领|拿|带)"
 
-    static func inferCategory(_ text: String) -> Category {
+    static func inferCategory(_ text: String) -> PlanCategory {
         if RegexBox(STUDY_WORDS).matches(text) { return .study }
         if RegexBox(CLUB_WORDS).matches(text) { return .club }
         if RegexBox(LIFE_WORDS).matches(text) { return .life }
@@ -93,7 +93,7 @@ enum QuickAddParser {
 
     // MARK: 主解析
 
-    static func parse(_ raw: String, mode: ParseMode = .auto, catOverride: Category? = nil, now: Date = Date()) -> ParsedDraft {
+    static func parse(_ raw: String, mode: ParseMode = .auto, catOverride: PlanCategory? = nil, now: Date = Date()) -> ParsedDraft {
         var out = ParsedDraft()
         out.raw = raw
 
@@ -107,7 +107,7 @@ enum QuickAddParser {
         let today = DateUtil.fmtDate(now)
 
         // ---- 标签：#分类、@地点、开头 ! 重要 ----
-        var tagCategory: Category? = nil
+        var tagCategory: PlanCategory? = nil
         var important = false
         var location = ""
 

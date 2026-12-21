@@ -3,7 +3,7 @@ import SwiftUI
 struct TodosView: View {
     @EnvironmentObject var store: PlanStore
     @State private var showDone = false
-    @State private var catFilter: Category? = nil
+    @State private var catFilter: PlanCategory? = nil
     @State private var editorTarget: EditorTarget? = nil
     @State private var confirmClear = false
 
@@ -31,7 +31,7 @@ struct TodosView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         FilterChip(title: "全部", color: nil, selected: catFilter == nil) { catFilter = nil }
-                        ForEach(Category.allCases) { c in
+                        ForEach(PlanCategory.allCases) { c in
                             FilterChip(title: c.name, color: c.color, selected: catFilter == c) { catFilter = c }
                         }
                     }

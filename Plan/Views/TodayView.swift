@@ -6,7 +6,7 @@ struct TodayView: View {
 
     @State private var input: String = ""
     @State private var mode: ParseMode = .auto
-    @State private var catOverride: Category? = nil
+    @State private var catOverride: PlanCategory? = nil
     @State private var editorTarget: EditorTarget? = nil
     @State private var showDoneToday = false
     @FocusState private var inputFocused: Bool
@@ -187,7 +187,7 @@ struct TodayView: View {
     }
 
     private func cycleCategory() {
-        let order: [Category?] = [nil, .study, .club, .life, .other]
+        let order: [PlanCategory?] = [nil, .study, .club, .life, .other]
         if let cur = catOverride, let i = order.firstIndex(of: cur) {
             catOverride = order[(i + 1) % order.count]
         } else {

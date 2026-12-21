@@ -7,7 +7,7 @@ enum ItemType: String, Codable {
     case todo, event
 }
 
-enum Category: String, Codable, CaseIterable, Identifiable {
+enum PlanCategory: String, Codable, CaseIterable, Identifiable {
     case study, club, life, other
     var id: String { rawValue }
     var name: String {
@@ -78,7 +78,7 @@ struct PlanItem: Identifiable, Codable, Equatable {
     /// "HH:mm"；仅日程
     var end: String = ""
     var allDay: Bool = true
-    var category: Category = .other
+    var category: PlanCategory = .other
     var important: Bool = false
     var repeatRule: RepeatRule = .none
     var done: Bool = false
@@ -100,7 +100,7 @@ struct HistoryEntry: Identifiable, Codable, Equatable {
     var id: String = UUID().uuidString
     var title: String = ""
     var date: String = ""
-    var category: Category = .other
+    var category: PlanCategory = .other
     var completedAt: Date = Date()
 }
 
@@ -122,7 +122,7 @@ struct ParsedDraft: Equatable {
     var start: String = ""
     var end: String = ""
     var allDay: Bool = true
-    var category: Category = .other
+    var category: PlanCategory = .other
     var important: Bool = false
     var location: String = ""
     var repeatRule: RepeatRule = .none
