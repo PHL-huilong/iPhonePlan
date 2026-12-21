@@ -25,15 +25,6 @@ struct ControlView: View {
 
     private let maxImagesPerSend = 3
 
-    @ToolbarContentBuilder
-    private var keyboardToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .keyboard) {
-            Spacer()
-            Button("收起键盘") { inputFocused = false }
-                .font(.system(size: 15, weight: .semibold))
-        }
-    }
-
     var body: some View {
         let today = DateUtil.todayStr()
         let expenses = store.expenses
@@ -129,7 +120,6 @@ struct ControlView: View {
             inputBar
         }
         .appBackground()
-        .toolbar { keyboardToolbar }
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedItems, matching: .images)
         .onChange(of: pickedItems) { _, items in
             guard !items.isEmpty else { return }
