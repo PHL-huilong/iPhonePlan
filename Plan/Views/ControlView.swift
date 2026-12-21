@@ -20,6 +20,8 @@ struct ControlView: View {
     @State private var period: TrendPeriod = .week
     @State private var editingRecord: ExpenseRecord? = nil
     @State private var openRecordID: String? = nil
+    @State private var showAIChat = false
+    @State private var categoryDetail: CategoryDetailTarget? = nil
 
     enum TrendPeriod: String, CaseIterable, Identifiable {
         case week = "本周"
@@ -86,13 +88,15 @@ struct ControlView: View {
         }
         let recordGroups = groupByDate(Array(sortedRecent.prefix(60)))
 
+        GeometryReader { geo in
+        ZStack(alignment: .top) {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     ScreenHeader(
                         title: "控制",
                         subtitle: expenses.isEmpty ? "花销记录 · AI 帮你分析花钱习惯" : "已记 \(expenses.count) 笔 · 今日 \(ExpenseStats.money(td.amount))",
-                        trailing: AnyView(importBillButton)
+                        trailing: AnyView(HStack(spacing: 6) { chatButton; importBillButton })
                     )
 
                     if expenses.isEmpty {
@@ -104,7 +108,7 @@ struct ControlView: View {
                         trendCard(series: trendSeries, total: trendTotal, dailyAvg: trendDailyAvg)
                         compareTable(rows: compareRows)
                         dailyTable(series: trendSeries)
-                        categoryCard(cats: cats, total: catTotal)
+                        categoryCard(cats: cats, total: catTotal, from: catFrom, to: catTo)
                     }
 
                     insightCard
@@ -172,9 +176,53 @@ struct ControlView: View {
         .sheet(item: $editingRecord) { rec in
             ExpenseEditorSheet(record: rec).environmentObject(store)
         }
+        .sheet(item: $categoryDetail) { target in
+            CategoryDetailSheet(target: target).environmentObject(store)
+        }
+
+        // 「问 AI」弹出的图层：从页面上方滑下来，专门放 AI 管家的问答
+        if showAIChat {
+            Color.black.opacity(0.5)
+                .ignoresSafeArea()
+                .onTapGesture { closeAIChat() }
+                .transition(.opacity)
+            ControlAIChatPanel(onClose: { closeAIChat() })
+                .frame(height: max(320, geo.size.height * 0.78))
+                .frame(maxWidth: .infinity)
+                .transition(.move(edge: .top).combined(with: .opacity))
+        }
+        }
+        .animation(.easeOut(duration: 0.24), value: showAIChat)
+        }
     }
 
     // MARK: - 新手引导
+
+    private var chatButton: some View {
+        Button {
+            inputFocused = false
+            showAIChat = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "bubble.left.and.bubble.right.fill")
+                Text("问 AI")
+            }
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(Color(hex: 0xc5d6ff))
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(Capsule().fill(Color.accent.opacity(0.16)))
+            .overlay(Capsule().strokeBorder(Color.accent.opacity(0.32), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(sending)
+        .accessibilityLabel("打开 AI 管家问答")
+    }
+
+    private func closeAIChat() {
+        inputFocused = false
+        showAIChat = false
+    }
 
     private var importBillButton: some View {
         Button {
@@ -413,11 +461,19 @@ struct ControlView: View {
 
     // MARK: - 分类占比
 
-    private func categoryCard(cats: [ExpenseStats.CategoryTotal], total: Double) -> some View {
+    private func categoryCard(cats: [ExpenseStats.CategoryTotal], total: Double, from: String, to: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("分类占比 · \(period.rawValue)")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Color.appText)
+            HStack(spacing: 6) {
+                Text("分类占比 · \(period.rawValue)")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Color.appText)
+                Spacer()
+                if !cats.isEmpty {
+                    Text("点分类看明细")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.appText3)
+                }
+            }
             if cats.isEmpty {
                 Text("这段时间还没有花销记录")
                     .font(.system(size: 13))
@@ -427,37 +483,48 @@ struct ControlView: View {
             } else {
                 ForEach(cats) { c in
                     let pct = total > 0 ? c.amount / total * 100 : 0
-                    VStack(spacing: 5) {
-                        HStack(spacing: 8) {
-                            Image(systemName: c.category.icon)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(c.category.color)
-                                .frame(width: 18)
-                            Text(c.category.name)
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(Color.appText)
-                            Text("\(c.count) 笔")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(Color.appText3)
-                            Spacer(minLength: 4)
-                            Text(ExpenseStats.money(c.amount))
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(Color.appText)
-                            Text(String(format: "%.0f%%", pct))
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(Color.appText3)
-                                .frame(width: 36, alignment: .trailing)
-                        }
-                        GeometryReader { g in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.06))
-                                Capsule()
-                                    .fill(c.category.color)
-                                    .frame(width: max(4, g.size.width * CGFloat(min(1, max(0, pct / 100)))))
+                    Button {
+                        inputFocused = false
+                        categoryDetail = CategoryDetailTarget(category: c.category, period: period.rawValue, from: from, to: to)
+                    } label: {
+                        VStack(spacing: 5) {
+                            HStack(spacing: 8) {
+                                Image(systemName: c.category.icon)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(c.category.color)
+                                    .frame(width: 18)
+                                Text(c.category.name)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(Color.appText)
+                                Text("\(c.count) 笔")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Color.appText3)
+                                Spacer(minLength: 4)
+                                Text(ExpenseStats.money(c.amount))
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(Color.appText)
+                                Text(String(format: "%.0f%%", pct))
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Color.appText3)
+                                    .frame(width: 36, alignment: .trailing)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(Color.appText3)
                             }
+                            GeometryReader { g in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.white.opacity(0.06))
+                                    Capsule()
+                                        .fill(c.category.color)
+                                        .frame(width: max(4, g.size.width * CGFloat(min(1, max(0, pct / 100)))))
+                                }
+                            }
+                            .frame(height: 6)
                         }
-                        .frame(height: 6)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("查看\(c.category.name)明细")
                 }
             }
         }
@@ -934,5 +1001,163 @@ struct ExpenseEditorSheet: View {
         record.amount = amt
         store.updateExpense(record)
         dismiss()
+    }
+}
+
+// MARK: - 分类明细跳转目标
+
+struct CategoryDetailTarget: Identifiable {
+    let category: ExpenseCategory
+    let period: String
+    let from: String
+    let to: String
+    var id: String { "\(category.rawValue)|\(period)|\(from)|\(to)" }
+}
+
+// MARK: - 分类明细页（点分类占比里的某一类 → 把同一类的花销放一块看）
+
+struct CategoryDetailSheet: View {
+    @EnvironmentObject var store: PlanStore
+    @Environment(\.dismiss) private var dismiss
+    let target: CategoryDetailTarget
+    @State private var editingRecord: ExpenseRecord? = nil
+    @State private var openRecordID: String? = nil
+
+    private struct DayGroup: Identifiable {
+        let date: String
+        let items: [ExpenseRecord]
+        var id: String { date }
+    }
+
+    private var records: [ExpenseRecord] {
+        store.expenses
+            .filter { $0.category == target.category && $0.date >= target.from && $0.date <= target.to }
+            .sorted { a, b in
+                if a.date != b.date { return a.date > b.date }
+                return a.createdAt > b.createdAt
+            }
+    }
+
+    private func grouped(_ list: [ExpenseRecord]) -> [DayGroup] {
+        var order: [String] = []
+        var map: [String: [ExpenseRecord]] = [:]
+        for r in list {
+            if map[r.date] == nil { order.append(r.date) }
+            map[r.date, default: []].append(r)
+        }
+        return order.map { DayGroup(date: $0, items: map[$0] ?? []) }
+    }
+
+    var body: some View {
+        let list = records
+        let groups = grouped(list)
+        let total = list.reduce(0) { $0 + $1.amount }
+        let cat = target.category
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(cat.color.opacity(0.2))
+                                .frame(width: 46, height: 46)
+                            Image(systemName: cat.icon)
+                                .font(.system(size: 19, weight: .semibold))
+                                .foregroundStyle(cat.color)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(cat.name) · \(target.period)")
+                                .font(.system(size: 17, weight: .heavy))
+                                .foregroundStyle(Color.appText)
+                            Text("\(shortDate(target.from)) – \(shortDate(target.to)) · \(list.count) 笔")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(Color.appText2)
+                        }
+                        Spacer(minLength: 4)
+                        Text(ExpenseStats.money(total))
+                            .font(.system(size: 19, weight: .heavy))
+                            .foregroundStyle(Color.appText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    .padding(14)
+                    .cardStyle(radius: 16)
+
+                    if list.isEmpty {
+                        Text("这段时间没有「\(cat.name)」的花销")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(Color.appText3)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 40)
+                    } else {
+                        Text("同一类的花销都放在这里 · 点一条可改，左滑可删除")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.appText3)
+                            .padding(.horizontal, 4)
+                        ForEach(groups) { g in
+                            VStack(alignment: .leading, spacing: 7) {
+                                HStack(spacing: 6) {
+                                    Text(dayTitle(g.date))
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(Color.appText2)
+                                    Text(DateUtil.weekendName(g.date))
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Color.appText3)
+                                    Spacer()
+                                    Text("合计 \(ExpenseStats.money(g.items.reduce(0) { $0 + $1.amount }))")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Color.appText2)
+                                }
+                                .padding(.horizontal, 4)
+                                VStack(spacing: 0) {
+                                    ForEach(Array(g.items.enumerated()), id: \.element.id) { idx, r in
+                                        SwipeRow(rowID: r.id, openID: $openRecordID, onTap: { _ in
+                                            if openRecordID != nil {
+                                                closeSwipeRow($openRecordID)
+                                            } else {
+                                                editingRecord = r
+                                            }
+                                        }, onDelete: {
+                                            store.deleteExpense(id: r.id)
+                                        }) {
+                                            ExpenseLine(record: r, showTopLine: idx > 0)
+                                        }
+                                    }
+                                }
+                                .background(Color.card)
+                                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                        .strokeBorder(Color.line, lineWidth: 1)
+                                )
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 24)
+            }
+            .background(Color.appBg.ignoresSafeArea())
+            .navigationTitle("\(cat.name)明细")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .sheet(item: $editingRecord) { rec in
+                ExpenseEditorSheet(record: rec).environmentObject(store)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .tint(Color.accent)
+    }
+
+    private func dayTitle(_ ds: String) -> String {
+        let today = DateUtil.todayStr()
+        if ds == today { return "今天 · \(shortDate(ds))" }
+        if ds == DateUtil.addDays(today, -1) { return "昨天 · \(shortDate(ds))" }
+        return shortDate(ds)
     }
 }

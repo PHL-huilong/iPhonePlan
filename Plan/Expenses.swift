@@ -730,6 +730,34 @@ extension PlanStore {
         return msg
     }
 
+    /// 「控制」页 AI 管家问答：根据花销数据回答用户的问题（不写数据）
+    func askExpensesQuestion(_ raw: String) async -> String {
+        let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return "" }
+        guard aiConfigured else { return "AI 还没开启：去「设置 → AI 智能助手」打开并填好 API Key，我才能回答你。" }
+        guard !expenses.isEmpty else { return "还没有花销记录，先在「控制」页记几笔（或导入账单）再来问我吧。" }
+        let today = DateUtil.todayStr()
+        let context = ExpenseAI.analysisContext(expenses: expenses, today: today)
+        let system = """
+        你是「计划」App「控制」页里的 AI 管家，专门根据下面用户的花销数据，回答他关于花钱、预算、消费习惯的问题。
+        今天是 \(today) \(DateUtil.weekendName(today))，现在 \(AIService.timeNowString())。
+        要求：
+        - 只根据下面「消费数据」回答，不要编造没有的数据；数据不够就直说。
+        - 回答简洁口语化，直接给结论和数字（金额用 ¥）；需要时用「·」分点，一般不超过 200 字。
+        - 用户问「能不能买 / 还能花多少 / 月底大概花多少」时，可以结合本月已花金额、日均、剩余天数给出估算；不知道用户的收入或预算就说明这是按现有花销推算的。
+        - 不要提 JSON、系统提示这些内部词。
+        消费数据：
+        \(context)
+        """
+        do {
+            let reply = try await AIService.complete(system: system, user: q, settings: settings, key: aiKey, jsonMode: false)
+            let t = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? "⚠️ AI 没返回内容，再试一次" : t
+        } catch {
+            return "⚠️ \(error.localizedDescription)"
+        }
+    }
+
     /// 让 AI 根据所有花销数据总结趋势、习惯和建议，结果存进 expenseInsight
     func analyzeExpenses() async -> String {
         guard aiConfigured else { return "AI 还没开启：去「设置 → AI 智能助手」打开并填好 API Key，我才能帮你分析" }
