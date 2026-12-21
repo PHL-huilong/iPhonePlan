@@ -97,7 +97,8 @@ final class PlanStore: ObservableObject {
             guard amt > 0, amt.isFinite else { continue }
             let date = DateUtil.isValidDate(d.date) ? d.date : DateUtil.todayStr()
             let r = ExpenseRecord(date: date, amount: amt, category: d.category,
-                                  note: d.note.trimmingCharacters(in: .whitespacesAndNewlines))
+                                  note: d.note.trimmingCharacters(in: .whitespacesAndNewlines),
+                                  ref: d.ref)
             expenses.append(r)
             added.append(r)
         }

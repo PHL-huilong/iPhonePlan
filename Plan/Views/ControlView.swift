@@ -2,6 +2,7 @@ import SwiftUI
 import Charts
 import PhotosUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// 「控制」页：一句话 / 账单截图 → AI 自动记账 → 表格 + 每日趋势图 + AI 分析消费习惯
 struct ControlView: View {
@@ -14,6 +15,7 @@ struct ControlView: View {
     @State private var showPhotoPicker = false
     @State private var pickedVideo: PhotosPickerItem? = nil
     @State private var showVideoPicker = false
+    @State private var showFileImporter = false
     @FocusState private var inputFocused: Bool
     @State private var period: TrendPeriod = .week
     @State private var editingRecord: ExpenseRecord? = nil
@@ -25,7 +27,7 @@ struct ControlView: View {
         var id: String { rawValue }
     }
 
-    private let maxImagesPerSend = 3
+    private let maxImagesPerSend = 9
 
     var body: some View {
         let today = DateUtil.todayStr()
@@ -89,7 +91,8 @@ struct ControlView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     ScreenHeader(
                         title: "控制",
-                        subtitle: expenses.isEmpty ? "花销记录 · AI 帮你分析花钱习惯" : "已记 \(expenses.count) 笔 · 今日 \(ExpenseStats.money(td.amount))"
+                        subtitle: expenses.isEmpty ? "花销记录 · AI 帮你分析花钱习惯" : "已记 \(expenses.count) 笔 · 今日 \(ExpenseStats.money(td.amount))",
+                        trailing: AnyView(importBillButton)
                     )
 
                     if expenses.isEmpty {
@@ -120,6 +123,19 @@ struct ControlView: View {
             inputBar
         }
         .appBackground()
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.commaSeparatedText, .plainText, .tabSeparatedText]
+        ) { result in
+            switch result {
+            case .success(let url):
+                inputFocused = false
+                let msg = store.importExpensesFromBill(at: url)
+                store.showToast(msg, 3800)
+            case .failure(let err):
+                store.showToast("选择文件失败：\(err.localizedDescription)", 3200)
+            }
+        }
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedItems, matching: .images)
         .photosPicker(isPresented: $showVideoPicker, selection: $pickedVideo, matching: .videos)
         .onChange(of: pickedVideo) { _, item in
@@ -159,6 +175,27 @@ struct ControlView: View {
 
     // MARK: - 新手引导
 
+    private var importBillButton: some View {
+        Button {
+            inputFocused = false
+            showFileImporter = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "square.and.arrow.down")
+                Text("导入账单")
+            }
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(Color(hex: 0xc5d6ff))
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(Capsule().fill(Color.accent.opacity(0.16)))
+            .overlay(Capsule().strokeBorder(Color.accent.opacity(0.32), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(sending)
+        .accessibilityLabel("导入微信或支付宝账单文件")
+    }
+
     private var emptyGuide: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -176,7 +213,9 @@ struct ControlView: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 7) {
                 guideLine("在下面输入「午饭 15」「昨天打车 23.5」「买书 45，奶茶 12」")
-                guideLine("点左下角图标，发微信 / 支付宝账单截图，或 1 分钟内的付款录屏 / 账单视频，AI 自动认金额并记账")
+                guideLine("点左下角图标，发微信 / 支付宝账单截图（最多 9 张），或 1 分钟内的付款录屏 / 账单视频，AI 自动认金额并记账")
+                guideLine("想一条不漏：点右上角「导入账单」，选微信 / 支付宝导出的官方账单 CSV（用于个人对账那个），自动识别支出、分类、去重")
+                guideLine("导出方法：微信 我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单 → 用于个人对账；支付宝 我的 → 账单 → 右上角 … → 开具交易流水证明 → 用于个人对账。收到的压缩包先在「文件」里解压，把 CSV 存到手机后在这里导入")
                 guideLine("自动生成：今日 / 本周 / 本月金额、周期对比表、每日趋势图、分类占比")
                 guideLine("点「让 AI 分析我的花销」，总结金额变化、消费习惯和省钱建议")
                 guideLine("点任意一条记录可改金额 / 分类 / 日期，左滑可删除")

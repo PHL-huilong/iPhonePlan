@@ -67,6 +67,33 @@ struct ExpenseRecord: Identifiable, Codable, Equatable {
     var category: ExpenseCategory = .other
     var note: String = ""
     var createdAt: Date = Date()
+    /// 导入来源标识（微信/支付宝账单的交易单号或指纹），用于去重；手动记的为空
+    var ref: String = ""
+
+    init(id: String = UUID().uuidString, date: String = "", amount: Double = 0,
+         category: ExpenseCategory = .other, note: String = "", createdAt: Date = Date(), ref: String = "") {
+        self.id = id
+        self.date = date
+        self.amount = amount
+        self.category = category
+        self.note = note
+        self.createdAt = createdAt
+        self.ref = ref
+    }
+
+    enum CodingKeys: String, CodingKey { case id, date, amount, category, note, createdAt, ref }
+
+    /// 手动兼容旧版 expenses.json（旧文件里没有 ref 字段）
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        date = try c.decodeIfPresent(String.self, forKey: .date) ?? ""
+        amount = try c.decodeIfPresent(Double.self, forKey: .amount) ?? 0
+        category = try c.decodeIfPresent(ExpenseCategory.self, forKey: .category) ?? .other
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        ref = try c.decodeIfPresent(String.self, forKey: .ref) ?? ""
+    }
 }
 
 /// 解析出来、还没入库的一笔花销
@@ -75,6 +102,8 @@ struct ExpenseDraft: Equatable {
     var amount: Double
     var category: ExpenseCategory
     var note: String
+    /// 账单导入时的去重标识（交易单号/指纹）；其它来源为空
+    var ref: String = ""
 }
 
 // MARK: - 统计
@@ -376,8 +405,8 @@ enum ExpenseAI {
     static func inferExpenseCategory(_ text: String) -> ExpenseCategory {
         let t = text.lowercased()
         let table: [(ExpenseCategory, [String])] = [
-            (.food, ["饭", "餐", "早饭", "午饭", "晚饭", "早餐", "午餐", "晚餐", "夜宵", "宵夜", "奶茶", "咖啡", "外卖", "水果", "零食", "饮料", "吃", "喝", "食堂", "聚餐", "烧烤", "火锅", "面包", "汉堡", "kfc", "麦当劳", "肯德基", "星巴克", "瑞幸", "蜜雪", "米线", "面条", "包子", "小吃"]),
-            (.transport, ["打车", "滴滴", "地铁", "公交", "高铁", "火车", "机票", "车票", "加油", "油费", "停车", "单车", "出租车", "网约车", "交通", "高德", "曹操"]),
+            (.food, ["饭", "餐", "早饭", "午饭", "晚饭", "早餐", "午餐", "晚餐", "夜宵", "宵夜", "奶茶", "咖啡", "外卖", "水果", "零食", "饮料", "吃", "喝", "食堂", "聚餐", "烧烤", "火锅", "面包", "汉堡", "kfc", "麦当劳", "肯德基", "星巴克", "瑞幸", "蜜雪", "米线", "面条", "包子", "小吃", "美团", "饿了么", "便利店", "沙县", "兰州拉面", "华莱士", "必胜客", "喜茶", "茶百道", "古茗", "霸王茶姬", "库迪"]),
+            (.transport, ["打车", "滴滴", "地铁", "公交", "高铁", "火车", "机票", "车票", "加油", "油费", "停车", "单车", "出租车", "网约车", "交通", "高德", "曹操", "哈啰", "12306", "铁路", "携程", "飞猪", "同程", "航空", "出行"]),
             (.study, ["书", "课", "学习", "考试", "资料", "打印", "复印", "培训", "网课", "教材", "报名", "题库", "四六级", "雅思", "托福"]),
             (.fun, ["电影", "游戏", "娱乐", "ktv", "唱歌", "会员", "视频", "音乐", "门票", "演出", "演唱会", "密室", "桌游", "旅游", "玩", "steam", "爱奇艺", "腾讯视频", "b站", "哔哩"]),
             (.life, ["话费", "电费", "水费", "燃气", "房租", "住宿", "酒店", "理发", "医院", "药", "体检", "医保", "宽带", "物业", "快递", "生活", "洗衣", "水电"]),
@@ -665,6 +694,38 @@ extension PlanStore {
         let step = max(1, Int((duration / Double(max(1, use.count))).rounded()))
         let hint = "这是用户发来的一段视频（约 \(secs) 秒）按时间顺序均匀截取的 \(use.count) 张画面（每张间隔约 \(step) 秒，只有画面、没有声音），可能是付款过程录屏、账单/订单页面、聊天记录或收据。请识别里面出现的消费/支出记录（同一笔在连续几帧里重复出现时只记一次），按要求只输出 JSON。"
         return await addExpensesFromImages(use, userText: hint)
+    }
+
+    /// 导入微信 / 支付宝导出的官方账单 CSV：自动识别支出、分类、去重后入库；返回给用户看的提示文字
+    func importExpensesFromBill(at url: URL) -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return "⚠️ 读不了这个文件，换一个试试" }
+        guard let text = BillImporter.decode(data) else { return "⚠️ 文件编码认不出来（支持微信 / 支付宝导出的 CSV 账单）" }
+        let res = BillImporter.parse(text: text, today: DateUtil.todayStr())
+        if res.drafts.isEmpty {
+            if res.scannedRows == 0 { return "没在文件里找到账单表格（支持微信 / 支付宝导出的 CSV 账单）" }
+            return "文件里有 \(res.scannedRows) 条记录，但没有可导入的支出"
+        }
+        var seen = Set(expenses.map { $0.ref }.filter { !$0.isEmpty })
+        var fresh: [ExpenseDraft] = []
+        var dup = 0
+        for d in res.drafts {
+            let key = d.ref.isEmpty
+                ? "bill:" + d.date + "|" + String(format: "%.2f", d.amount) + "|" + d.note
+                : d.ref
+            if seen.contains(key) { dup += 1; continue }
+            seen.insert(key)
+            var dd = d
+            dd.ref = key
+            fresh.append(dd)
+        }
+        let added = addExpenses(fresh)
+        let total = added.reduce(0) { $0 + $1.amount }
+        var msg = "已从账单导入 \(added.count) 笔支出，共 \(ExpenseStats.money(total))"
+        if dup > 0 { msg += "（跳过 \(dup) 笔之前已导入过的）" }
+        if added.isEmpty && dup > 0 { return "这份账单里的支出之前都导入过了（跳过 \(dup) 笔重复的）" }
+        return msg
     }
 
     /// 让 AI 根据所有花销数据总结趋势、习惯和建议，结果存进 expenseInsight
