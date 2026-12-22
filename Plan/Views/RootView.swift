@@ -81,6 +81,17 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardVisible = false
         }
+        // 快捷指令可以「打开 URL」直接跳到某一页，例如 plan://control、plan://ai
+        .onOpenURL { url in
+            guard url.scheme == "plan" else { return }
+            let target = ((url.host ?? "") + url.path).lowercased()
+            if target.contains("control") { withAnimation { tab = .control } }
+            else if target.contains("ai") { withAnimation { tab = .ai } }
+            else if target.contains("today") { withAnimation { tab = .today } }
+            else if target.contains("todos") { withAnimation { tab = .todos } }
+            else if target.contains("schedule") { withAnimation { tab = .schedule } }
+            else if target.contains("settings") { withAnimation { tab = .settings } }
+        }
         .task {
             await store.bootstrap()
         }
