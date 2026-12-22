@@ -49,8 +49,7 @@ struct QuickExpenseIntent: AppIntent {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return .result(dialog: "没听清花销，再说一次试试，比如「午饭 15」") }
         let msg = await PlanStore.shared.addExpensesFromText(t)
-        let reply = msg.isEmpty ? "没听清花销，再说一次试试" : msg
-        return .result(dialog: "\(reply)")
+        return .result(dialog: msg.isEmpty ? "没听清花销，再说一次试试" : msg)
     }
 }
 
