@@ -81,6 +81,13 @@ enum BillImporter {
     }
 
     static func parse(data: Data, today: String = DateUtil.todayStr()) -> Result {
+        // 银行导出的流水 PDF（如农业银行「账户活期交易明细清单」）
+        if BankPDFImporter.isPDF(data) {
+            guard let text = BankPDFImporter.extractText(data) else {
+                return Result(drafts: [], scannedRows: 0, skippedRows: 0)
+            }
+            return BankPDFImporter.parse(text: text, today: today)
+        }
         // .xlsx（本质是 zip）：直接读表格
         if XLSXReader.isZip(data) {
             if let rows = XLSXReader.readRows(from: data) {
