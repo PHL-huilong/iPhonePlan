@@ -275,7 +275,6 @@ struct ControlView: View {
                 guideLine("自动生成：今日 / 本周 / 本月金额、周期对比表、每日趋势图、分类占比")
                 guideLine("点「让 AI 分析我的花销」，总结金额变化、消费习惯和省钱建议")
                 guideLine("点任意一条记录可改金额 / 分类 / 日期，左滑可删除")
-                guideLine("快捷记账：对 Siri 说「用计划记一笔账 午饭 15」，或在「快捷指令」App 里用「记一笔花销」动作（可绑到操作按钮 / 轻点背面；也能用「打开 URL」plan://control 直接跳到这一页）")
             }
             .padding(11)
             .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.accent.opacity(0.10)))
