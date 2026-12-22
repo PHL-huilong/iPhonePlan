@@ -1,6 +1,39 @@
 import Foundation
 import EventKit
 
+/// 把日程的「提醒（闹钟）」设置换算成 EventKit 的提醒时间：
+/// - 有具体开始时间：提前 N 分钟（相对偏移），0 = 开始时，默认提前 15 分钟；
+/// - 全天日程：默认当天 09:00，选「前一天 20:00」= -3；-1 一律表示不提醒。
+enum EventAlarmPlanner {
+    struct Plan: Equatable {
+        /// 相对开始时间的偏移（秒），负数=提前；与 absoluteDate 二选一
+        let relativeOffset: TimeInterval?
+        /// 绝对提醒时间（全天日程用）
+        let absoluteDate: Date?
+    }
+
+    static let defaultTimedMinutes = 15
+
+    static func plan(for item: PlanItem) -> Plan? {
+        if item.type != .event { return nil }
+        let mins = item.eventAlarmMinutes
+        if mins == -1 { return nil }
+        if item.allDay || item.start.isEmpty {
+            guard let day = DateUtil.parseDate(item.date) else { return nil }
+            let startOfDay = DateUtil.cal.startOfDay(for: day)
+            if mins == -3, let d = DateUtil.cal.date(byAdding: .hour, value: -4, to: startOfDay) {
+                return Plan(relativeOffset: nil, absoluteDate: d) // 前一天 20:00
+            }
+            if let d = DateUtil.cal.date(byAdding: .hour, value: 9, to: startOfDay) {
+                return Plan(relativeOffset: nil, absoluteDate: d) // 当天 09:00
+            }
+            return nil
+        }
+        let before = max(0, mins ?? defaultTimedMinutes)
+        return Plan(relativeOffset: -Double(before) * 60, absoluteDate: nil)
+    }
+}
+
 /// 直接通过 EventKit 读写系统「提醒事项」和「日历」（原生 App 的优势：不用快捷指令）
 final class NativeSync {
     static let shared = NativeSync()
@@ -157,6 +190,15 @@ final class NativeSync {
         }
         event.location = item.location.isEmpty ? nil : item.location
         event.notes = item.notes.isEmpty ? nil : item.notes
+        // 日程提醒（闹钟）：和待办一样到点由系统通知；先清掉旧的再按设置加
+        event.alarms = nil
+        if let plan = EventAlarmPlanner.plan(for: item) {
+            if let rel = plan.relativeOffset {
+                event.addAlarm(EKAlarm(relativeOffset: rel))
+            } else if let abs = plan.absoluteDate {
+                event.addAlarm(EKAlarm(absoluteDate: abs))
+            }
+        }
         try store.save(event, span: .thisEvent, commit: true)
         return event.calendarItemIdentifier
     }

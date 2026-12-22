@@ -161,6 +161,14 @@ final class PlanStore: ObservableObject {
         if (NativeSync.shared.remindersAuthorized || NativeSync.shared.eventsAuthorized), !pendingSyncItems.isEmpty {
             await syncPending(silent: true)
         }
+        // 老版本写进日历的日程没有闹钟提醒：升级后自动补写一遍（默认提前 15 分钟 / 全天当天 09:00），只做一次
+        if !settings.eventAlarmMigrated, NativeSync.shared.eventsAuthorized {
+            let syncedEvents = items.filter { $0.type == .event && $0.isSynced }
+            for ev in syncedEvents {
+                await syncItem(id: ev.id)
+            }
+            updateSettings { $0.eventAlarmMigrated = true }
+        }
     }
 
     // MARK: 增删改
@@ -227,6 +235,7 @@ final class PlanStore: ObservableObject {
         let coreChanged = typeChanged || old.title != it.title || old.notes != it.notes || old.location != it.location
             || old.date != it.date || old.start != it.start || old.end != it.end || old.allDay != it.allDay
             || old.important != it.important || old.repeatRule != it.repeatRule
+            || old.eventAlarmMinutes != it.eventAlarmMinutes
 
         if typeChanged {
             if let rid = old.reminderIdentifier { NativeSync.shared.removeReminder(rid) }

@@ -61,6 +61,22 @@ struct EditorView: View {
                     Text("时间")
                 }
 
+                if item.type == .event {
+                    Section {
+                        Picker("提醒", selection: eventAlarmBinding) {
+                            ForEach(eventAlarmOptions) { opt in
+                                Text(opt.title).tag(opt.minutes)
+                            }
+                        }
+                    } header: {
+                        Text("闹钟提醒（写入苹果「日历」）")
+                    } footer: {
+                        Text(item.start.isEmpty
+                             ? "全天日程默认当天 09:00 在苹果「日历」里提醒；选「不提醒」就不响。"
+                             : "到点在苹果「日历」里推送提醒（和待办一样由系统通知）；也可以选不提醒。")
+                    }
+                }
+
                 Section {
                     HStack(spacing: 7) {
                         ForEach(PlanCategory.allCases) { c in
@@ -249,6 +265,44 @@ struct EditorView: View {
     }
 
     private var endBinding: Binding<Date> { timeBinding(\.end, fallback: "10:00") }
+
+    // MARK: 日程提醒（闹钟）
+
+    private struct AlarmOption: Identifiable {
+        let minutes: Int
+        let title: String
+        var id: Int { minutes }
+    }
+
+    private var eventAlarmOptions: [AlarmOption] {
+        if item.start.isEmpty {
+            return [
+                AlarmOption(minutes: -1, title: "不提醒"),
+                AlarmOption(minutes: -2, title: "当天 09:00"),
+                AlarmOption(minutes: -3, title: "前一天 20:00"),
+            ]
+        }
+        return [
+            AlarmOption(minutes: -1, title: "不提醒"),
+            AlarmOption(minutes: 0, title: "开始时"),
+            AlarmOption(minutes: 5, title: "提前 5 分钟"),
+            AlarmOption(minutes: 15, title: "提前 15 分钟"),
+            AlarmOption(minutes: 30, title: "提前 30 分钟"),
+            AlarmOption(minutes: 60, title: "提前 1 小时"),
+            AlarmOption(minutes: 1440, title: "提前 1 天"),
+        ]
+    }
+
+    private var eventAlarmBinding: Binding<Int> {
+        Binding(
+            get: {
+                let fallback = item.start.isEmpty ? -2 : 15
+                let v = item.eventAlarmMinutes ?? fallback
+                return eventAlarmOptions.contains(where: { $0.minutes == v }) ? v : fallback
+            },
+            set: { item.eventAlarmMinutes = $0 }
+        )
+    }
 
     // MARK: 原生同步区
 

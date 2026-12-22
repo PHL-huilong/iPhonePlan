@@ -136,8 +136,12 @@ struct ControlView: View {
             switch result {
             case .success(let url):
                 inputFocused = false
-                let msg = store.importExpensesFromBill(at: url)
-                store.showToast(msg, 3800)
+                Task {
+                    sending = true
+                    let msg = await store.importExpensesFromBill(at: url)
+                    sending = false
+                    store.showToast(msg, 4600)
+                }
             case .failure(let err):
                 store.showToast("选择文件失败：\(err.localizedDescription)", 3200)
             }

@@ -90,6 +90,9 @@ struct PlanItem: Identifiable, Codable, Equatable {
     var eventIdentifier: String? = nil
     /// 写入后又被改动，原生里还是旧内容
     var syncDirty: Bool = false
+    /// 日程提醒（闹钟）设置：nil = 默认（有时间：提前 15 分钟；全天：当天 09:00）；
+    /// -1 = 不提醒；0 = 开始时；>0 = 提前 N 分钟；全天专用：-2 = 当天 09:00，-3 = 前一天 20:00
+    var eventAlarmMinutes: Int? = nil
 
     var isSynced: Bool {
         type == .todo ? reminderIdentifier != nil : eventIdentifier != nil
@@ -120,12 +123,15 @@ struct Settings: Codable, Equatable {
     // 识图（给 AI 发截图/图片）用的模型与地址：留空 = 用上面同一套
     var aiVisionModel: String = ""
     var aiVisionBaseURL: String = ""
+    /// 老版本已经写进日历的日程有没有批量补过一次「默认提醒」
+    var eventAlarmMigrated: Bool = false
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
         case autoWriteNative, defaultDuration, defaultReminderTime, defaultListName, defaultCalendarName, tourDone
         case aiEnabled, aiBaseURL, aiModel, aiParseQuickAdd, aiVisionModel, aiVisionBaseURL
+        case eventAlarmMigrated
     }
 
     // 旧版本存档里没有新字段，缺失时用默认值，避免升级后读不出老数据
@@ -143,6 +149,7 @@ struct Settings: Codable, Equatable {
         aiParseQuickAdd = (try? c.decodeIfPresent(Bool.self, forKey: .aiParseQuickAdd)) ?? true
         aiVisionModel = (try? c.decodeIfPresent(String.self, forKey: .aiVisionModel)) ?? ""
         aiVisionBaseURL = (try? c.decodeIfPresent(String.self, forKey: .aiVisionBaseURL)) ?? ""
+        eventAlarmMigrated = (try? c.decodeIfPresent(Bool.self, forKey: .eventAlarmMigrated)) ?? false
     }
 }
 

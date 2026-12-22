@@ -400,6 +400,103 @@ enum ExpenseAI {
         return (reply, drafts)
     }
 
+    // MARK: 账单重叠识别（让 AI 对比不同来源的账单，找出同一次支付）
+
+    static let overlapSystemPrompt = """
+    你是记账对账助手。用户会从不同渠道导入同一段时间的账单（如银行流水、微信账单、支付宝账单、校园卡账单）。同一次消费可能同时出现在两份账单里，但写法不同：银行流水常显示「支付宝 / 财付通 / 微信支付」加对方姓名或商户名（甚至只显示收款人个人姓名），而微信/支付宝账单显示具体商户名或商品名；但它们的日期和金额（绝对值）是相同的。
+    下面给出「已有记录 E」和「新导入 N」中日期与金额相同的候选（格式：编号|日期|金额|备注）。请判断哪些 (N,E) 对其实是同一次支付（重叠），并输出配对。
+    注意：
+    - 只有日期相同、金额相同才有可能配对；同一天同金额但确实不同的消费不要硬配（例如同一天有两笔 ¥14、已有记录里也正好有两笔，就按备注/商户名尽量一一对应；对不上就不要配）。
+    - 宁可少配，不要乱配。
+    - 只输出一个 JSON 对象：{"pairs":[{"n":0,"e":3}]}；没有重叠输出 {"pairs":[]}。不要解释、不要 markdown。
+    """
+
+    static func overlapUserText(new: [(index: Int, date: String, amount: Double, note: String)],
+                                existing: [(index: Int, date: String, amount: Double, note: String)]) -> String {
+        var lines: [String] = []
+        lines.append("已有记录：")
+        for e in existing {
+            lines.append("E\(e.index)|\(e.date)|\(ExpenseStats.money(e.amount))|\(e.note)")
+        }
+        lines.append("")
+        lines.append("新导入记录：")
+        for n in new {
+            lines.append("N\(n.index)|\(n.date)|\(ExpenseStats.money(n.amount))|\(n.note)")
+        }
+        lines.append("")
+        lines.append("请输出 JSON：{\"pairs\":[{\"n\":新导入序号,\"e\":已有记录序号}]}；没有重叠就 {\"pairs\":[]}。")
+        return lines.joined(separator: "\n")
+    }
+
+    private struct OverlapPayload: Codable {
+        struct Pair: Codable {
+            var n: Int?
+            var e: Int?
+        }
+        var pairs: [Pair]?
+    }
+
+    /// 解析 AI 返回的重叠配对 JSON（做范围校验；日期/金额校验在 filterOverlapPairs）
+    static func parseOverlapPairs(_ content: String, newCount: Int, existingCount: Int) -> [(n: Int, e: Int)]? {
+        let json = AIService.extractJSON(content)
+        guard let data = json.data(using: .utf8),
+              let payload = try? JSONDecoder().decode(OverlapPayload.self, from: data) else { return nil }
+        var out: [(n: Int, e: Int)] = []
+        for p in payload.pairs ?? [] {
+            guard let n = p.n, let e = p.e else { continue }
+            guard n >= 0, n < newCount, e >= 0, e < existingCount else { continue }
+            out.append((n, e))
+        }
+        return out
+    }
+
+    /// 只保留真正「同日期 + 同金额」的配对，并且一条新记录只跳过一次
+    static func filterOverlapPairs(_ pairs: [(n: Int, e: Int)], newDrafts: [ExpenseDraft], existing: [ExpenseRecord]) -> [(n: Int, e: Int)] {
+        var seenN = Set<Int>()
+        var out: [(n: Int, e: Int)] = []
+        for p in pairs {
+            guard p.n >= 0, p.n < newDrafts.count, p.e >= 0, p.e < existing.count else { continue }
+            guard !seenN.contains(p.n) else { continue }
+            let a = newDrafts[p.n]
+            let b = existing[p.e]
+            guard a.date == b.date, abs(a.amount - b.amount) < 0.005 else { continue }
+            seenN.insert(p.n)
+            out.append(p)
+        }
+        return out
+    }
+
+    // MARK: 账单导入后让 AI 智能分类
+
+    static let categorizeSystemPrompt = """
+    你是记账分类助手。下面是一批从账单里导入的消费记录（格式：序号|备注）。请把每条分到以下 7 类之一：
+    food(餐饮)、transport(交通)、shopping(购物)、study(学习)、fun(娱乐)、life(生活)、other(其他)。
+    判断规则：
+    - 看商户名、商品名猜用途：餐厅/食堂/奶茶/零食/便利店 → food；打车/公交/地铁/单车/铁路/出行 → transport；网购/服饰/日用/超市 → shopping；书/课/考试/培训/AI或软件学习服务 → study；游戏/电影/会员/娱乐(Steam/Valve等) → fun；校园卡/一卡通充值/话费/水电/房租/医疗/快递 → life。
+    - 个人姓名（转账、扫码付款给个人）或完全看不出是什么的归 other。
+    只输出一个 JSON 对象（不要解释、不要 markdown）：{"cats":[{"i":0,"category":"food"}]}，每条记录都要给出。
+    """
+
+    private struct CategorizePayload: Codable {
+        struct Item: Codable {
+            var i: Int?
+            var category: String?
+        }
+        var cats: [Item]?
+    }
+
+    static func parseCategorizeReply(_ content: String, count: Int) -> [Int: ExpenseCategory]? {
+        let json = AIService.extractJSON(content)
+        guard let data = json.data(using: .utf8),
+              let payload = try? JSONDecoder().decode(CategorizePayload.self, from: data) else { return nil }
+        var out: [Int: ExpenseCategory] = [:]
+        for item in payload.cats ?? [] {
+            guard let i = item.i, i >= 0, i < count, let raw = item.category else { continue }
+            out[i] = ExpenseCategory.from(raw)
+        }
+        return out.isEmpty ? nil : out
+    }
+
     // MARK: 本地兜底解析（AI 未配置 / 断网时也能记简单的）
 
     static func inferExpenseCategory(_ text: String) -> ExpenseCategory {
@@ -697,7 +794,7 @@ extension PlanStore {
     }
 
     /// 导入微信 / 支付宝导出的官方账单 CSV：自动识别支出、分类、去重后入库；返回给用户看的提示文字
-    func importExpensesFromBill(at url: URL) -> String {
+    func importExpensesFromBill(at url: URL) async -> String {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { return "⚠️ 读不了这个文件，换一个试试" }
@@ -728,13 +825,99 @@ extension PlanStore {
             dd.ref = key
             fresh.append(dd)
         }
-        let added = addExpenses(fresh)
+
+        // 跨来源重叠：比如已导入支付宝账单，又导入银行流水——同一次支付两边都有。
+        // 让 AI 对比「新记录 vs 已有记录」里日期+金额相同的候选，判断哪些其实是同一笔，自动跳过。
+        var toAdd = fresh
+        var aiOverlap = 0
+        if aiConfigured, !toAdd.isEmpty, !expenses.isEmpty {
+            let snapshot = expenses
+            if let pairs = await detectBillOverlap(newDrafts: toAdd, existing: snapshot), !pairs.isEmpty {
+                let skip = Set(pairs.map { $0.n })
+                aiOverlap = skip.count
+                toAdd = toAdd.enumerated().filter { !skip.contains($0.offset) }.map { $0.element }
+            }
+        }
+
+        // 配了 AI 的话，再让 AI 按备注/商户把所有导入记录重新智能分一下类（失败保留本地关键词分类）
+        if aiConfigured, !toAdd.isEmpty {
+            toAdd = await categorizeImportedDraftsWithAI(toAdd)
+        }
+        let added = addExpenses(toAdd)
         let total = added.reduce(0) { $0 + $1.amount }
+        var extra: [String] = []
+        if aiOverlap > 0 { extra.append("AI 识别出 \(aiOverlap) 笔与已有记录重叠已跳过") }
+        if dup > 0 { extra.append("跳过 \(dup) 笔之前已导入过的") }
+        if res.skippedRows > 0 { extra.append("跳过 \(res.skippedRows) 笔收入 / 中性交易 / 关闭等") }
         var msg = "已从账单导入 \(added.count) 笔支出，共 \(ExpenseStats.money(total))"
-        if dup > 0 { msg += "（跳过 \(dup) 笔之前已导入过的）" }
-        if res.skippedRows > 0 { msg += "；已跳过 \(res.skippedRows) 笔收入 / 中性交易 / 关闭等" }
-        if added.isEmpty && dup > 0 { return "这份账单里的支出之前都导入过了（跳过 \(dup) 笔重复的）" }
+        if !extra.isEmpty { msg += "（" + extra.joined(separator: "；") + "）" }
+        if added.isEmpty && (dup > 0 || aiOverlap > 0) {
+            if aiOverlap > 0 && dup == 0 {
+                return "这份账单的支出已存在：AI 识别出 \(aiOverlap) 笔与已有记录重叠，没有新增"
+            }
+            if dup > 0 && aiOverlap == 0 {
+                return "这份账单里的支出之前都导入过了（跳过 \(dup) 笔重复的）"
+            }
+            return "没有新增：\(aiOverlap) 笔与已有记录重叠，\(dup) 笔之前导入过"
+        }
         return msg
+    }
+
+    /// 让 AI 对比新旧记录里「同日期 + 同金额」的候选，找出跨来源的同一笔支付；返回需要跳过的新记录配对 (n, e)
+    func detectBillOverlap(newDrafts: [ExpenseDraft], existing: [ExpenseRecord]) async -> [(n: Int, e: Int)]? {
+        guard aiConfigured, !newDrafts.isEmpty, !existing.isEmpty else { return nil }
+        var newCands: [(index: Int, date: String, amount: Double, note: String)] = []
+        for (i, d) in newDrafts.enumerated() {
+            if existing.contains(where: { $0.date == d.date && abs($0.amount - d.amount) < 0.005 }) {
+                newCands.append((i, d.date, d.amount, d.note))
+            }
+        }
+        guard !newCands.isEmpty else { return nil }
+        var oldCands: [(index: Int, date: String, amount: Double, note: String)] = []
+        for (i, e) in existing.enumerated() {
+            if newCands.contains(where: { $0.date == e.date && abs($0.amount - e.amount) < 0.005 }) {
+                oldCands.append((i, e.date, e.amount, e.note))
+            }
+        }
+        guard !oldCands.isEmpty else { return nil }
+        let maxCand = 70
+        if newCands.count > maxCand { newCands = Array(newCands.prefix(maxCand)) }
+        if oldCands.count > maxCand { oldCands = Array(oldCands.prefix(maxCand)) }
+        let prompt = ExpenseAI.overlapUserText(new: newCands, existing: oldCands)
+        do {
+            let content = try await AIService.complete(
+                system: ExpenseAI.overlapSystemPrompt, user: prompt,
+                settings: settings, key: aiKey, jsonMode: true)
+            guard let raw = ExpenseAI.parseOverlapPairs(content, newCount: newDrafts.count, existingCount: existing.count) else { return nil }
+            return ExpenseAI.filterOverlapPairs(raw, newDrafts: newDrafts, existing: existing)
+        } catch {
+            return nil
+        }
+    }
+
+    /// 让 AI 把导入的账单记录按备注/商户重新智能分类；解析失败或没配 AI 时原样返回
+    func categorizeImportedDraftsWithAI(_ drafts: [ExpenseDraft]) async -> [ExpenseDraft] {
+        guard aiConfigured, !drafts.isEmpty else { return drafts }
+        let batch = Array(drafts.enumerated().prefix(60))
+        var lines: [String] = []
+        for (i, d) in batch {
+            let note = d.note.isEmpty ? d.category.name : d.note
+            lines.append("\(i)|\(note)")
+        }
+        let user = "记录：\n" + lines.joined(separator: "\n") + "\n请只输出 JSON。"
+        do {
+            let content = try await AIService.complete(
+                system: ExpenseAI.categorizeSystemPrompt, user: user,
+                settings: settings, key: aiKey, jsonMode: true)
+            guard let map = ExpenseAI.parseCategorizeReply(content, count: drafts.count) else { return drafts }
+            var out = drafts
+            for (i, cat) in map where i >= 0 && i < out.count {
+                out[i].category = cat
+            }
+            return out
+        } catch {
+            return drafts
+        }
     }
 
     /// 「控制」页 AI 管家问答：根据花销数据回答用户的问题（不写数据）

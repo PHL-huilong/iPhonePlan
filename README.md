@@ -168,3 +168,10 @@
 - 分类关键词补充：valve → 娱乐；校园卡 / 一卡通 → 生活。银行 PDF 读不出文字（扫描件）时提示改用截图识别。
 - 测试：新增 `PlanTests/BankPDFImporterTests.swift`（PDF 魔数、token 判断、真实农业银行流水文字（含折行与正数行）解析共 4 个测试）。
 - 注意：银行流水里的「支付宝 / 微信支付」消费与微信、支付宝账单本身有重叠（用银行卡付款两边都会出现），用户导入时建议只选一种来源，避免重复统计。
+
+## v1.12.0：AI 智能比对重叠账单 / 自动分类 + 日程也能设闹钟提醒
+
+- **导入账单 AI 去重（跨来源重叠识别）**：导入时先按交易单号/日志号去掉同源重复，再把「新记录 vs 已有记录」中日期+金额相同的候选交给 AI（`ExpenseAI.overlapSystemPrompt`/`overlapUserText`/`parseOverlapPairs`/`filterOverlapPairs`、`PlanStore.detectBillOverlap`），让它判断哪些其实是同一次支付（比如银行流水里「支付宝/微信支付 刘丙万 ¥14」和微信账单「蚌全面馆 ¥14」是同一天同一笔），自动跳过重复项；提示里会写「AI 识别出 N 笔与已有记录重叠已跳过」。宁可少配不乱配，AI 不可用时退回按指纹去重。
+- **AI 智能分类**：导入的账单记录会再交给 AI 按备注/商户统一分到 餐饮/交通/购物/学习/娱乐/生活/其他（`categorizeSystemPrompt`、`categorizeImportedDraftsWithAI`），失败保留本地关键词分类。
+- **日程闹钟提醒**：`PlanItem.eventAlarmMinutes`（可选，兼容旧数据）；编辑日程新增「闹钟提醒（写入苹果日历）」选择：不提醒 / 开始时 / 提前 5 分钟 / 15 分钟 / 30 分钟 / 1 小时 / 1 天；全天日程可选 不提醒 / 当天 09:00 / 前一天 20:00，默认当天 09:00。`NativeSync.writeEventNow` 写入 `EKAlarm`（有时间用 relativeOffset，全天用 absoluteDate）；`EventAlarmPlanner` 纯逻辑可测。升级后首次启动会把已写入日历的旧日程自动补写一次默认提醒（`Settings.eventAlarmMigrated`）。
+- 测试新增 `AlarmTests`（定时/全天/自定义/不提醒/旧数据兼容）与 `OverlapTests`（重叠配对解析校验、过滤、分类回复解析），共 97 个测试。
